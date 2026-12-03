@@ -3,7 +3,7 @@
   'use strict';
   const views = [['Bengaluru Jobs','⌖'],['Upload Resume','↑'],['My Matches','◎'],['Role Fit','◇'],['Skill Gaps','✦'],['Resume Suggestions','↗']];
   NAV.unshift(...views);
-  const state = {text:'',file:null,profile:null,matches:null,suggestions:null,target:'',embeddings:false,lastMatchEmbeddings:false,matchConsent:false,suggestionConsent:false,busy:'',error:'',notice:'',query:'',source:'',company:'',role:'',skillQuery:'',matchSource:'',scope:'bengaluru',includeStale:false,freshnessDays:30,metadata:null,page:1,catalog:null,catalogBusy:false,catalogError:'',savedJobs:JSON.parse(localStorage.getItem('bizchat_saved_jobs')||'[]')};
+  const state = {text:'',file:null,profile:null,matches:null,suggestions:null,target:'',embeddings:false,lastMatchEmbeddings:false,matchConsent:false,suggestionConsent:false,busy:'',error:'',notice:'',query:'',source:'',company:'',role:'',skillQuery:'',matchSource:'',scope:'bengaluru',includeStale:false,freshnessDays:30,metadata:null,page:1,catalog:null,catalogBusy:false,catalogError:'',savedJobs:(()=>{try{return JSON.parse(localStorage.getItem('bizchat_saved_jobs')||'[]')}catch(_){return []}})(),showAllMatches:false};
   function requestedScope(){const scope=new URLSearchParams(window.location?.search||'').get('scope');return scope==='india'||scope==='ai'||scope==='bengaluru'?scope:'bengaluru';}
   function readShareState(){const params=new URLSearchParams(window.location?.search||''),scope=requestedScope();if(scope==='india')state.scope='bengaluru';else state.scope=scope;if(params.get('q'))state.query=params.get('q');if(params.get('source'))state.source=params.get('source');if(params.get('company'))state.company=params.get('company');if(params.get('role'))state.role=params.get('role');if(params.get('skills'))state.skillQuery=params.get('skills');state.includeStale=params.get('stale')==='1';const page=Number(params.get('page'));if(Number.isInteger(page)&&page>0)state.page=page;}
   function writeShareState(push=false){if(!window.history?.replaceState||!window.location)return;const params=new URLSearchParams(window.location.search||'');['scope','q','source','company','role','skills','stale','page'].forEach(key=>params.delete(key));params.set('scope',view==='Overview'?'india':state.scope);if(view!=='Overview'){if(state.query)params.set('q',state.query);if(state.source)params.set('source',state.source);if(state.company)params.set('company',state.company);if(state.role)params.set('role',state.role);if(state.skillQuery)params.set('skills',state.skillQuery);if(state.includeStale)params.set('stale','1');if(state.page>1)params.set('page',String(state.page));}const query=params.toString(),url=`${window.location.pathname}${query?`?${query}`:''}${window.location.hash||''}`;(push?window.history.pushState:window.history.replaceState).call(window.history,null,'',url);}
@@ -52,7 +52,12 @@
   }
   function resultsView() {
     const result = state.matches;
-    if (view === 'My Matches') return `${matchControls()}${result?`<section class="panel"><h2>${e(result.total ?? arr(result.items).length)} matching roles</h2><p class="panel-help">${e(state.lastMatchEmbeddings?'Requested embedding-enhanced matching.':'Baseline matching.')} How matching works: scores compare reviewed profile skills with extracted role requirements; missing skills are shown below. Scores are comparative, not hiring probabilities. ${e(typeof result.integration === 'string'?result.integration:'')}</p>${cards(result.items,true) || empty('No matching jobs found. Review your profile or try again when more listings are available.')}</section>`:''}`;
+    if (view === 'My Matches') {
+      const items = arr(result?.items);
+      const visible = state.showAllMatches ? items : items.slice(0,10);
+      const more = !state.showAllMatches && items.length > 10 ? `<div class="jm-actions">${button('show-all-matches',`Show all ${items.length} matches`)}</div>` : '';
+      return `${matchControls()}${result?`<section class="panel"><h2>${e(result.total ?? items.length)} matching roles</h2><p class="panel-help">${e(state.lastMatchEmbeddings?'Requested embedding-enhanced matching.':'Baseline matching.')} How matching works: scores compare reviewed profile skills with extracted role requirements; missing skills are shown below. Scores are comparative, not hiring probabilities. ${e(typeof result.integration === 'string'?result.integration:'')}</p>${cards(visible,true) || empty('No matching jobs found. Review your profile or try again when more listings are available.')}${more}</section>`:''}`;
+    }
     if (!result) return `<section class="panel"><h2>${e(view)}</h2>${empty('No match results yet. Parse a resume, review the profile, and run My Matches first.')}${button('nav-matches','Go to My Matches',true)}</section>`;
     if (view === 'Role Fit') return `<section class="panel"><h2>Role fit across matched jobs</h2><p class="panel-help">Comparative scores are not hiring probabilities.</p>${arr(result.roles).map(role=>`<article class="jm-job"><h3>${e(role.role)}</h3><p>${e(score(role.score))} · ${e(typeof role.jobs === 'number'?role.jobs:arr(role.jobs).length)} jobs</p></article>`).join('') || empty('No role-level fit data returned.')}</section>`;
     return `<section class="panel"><h2>Skills to verify and develop</h2><p class="panel-help">These skills were requested in matched jobs but not identified in your reviewed profile. You may already know them; update your profile before treating them as learning needs.</p>${arr(result.gaps).map(gap=>`<article class="jm-job"><h3>${e(gap.skill)}</h3><p>${e(gap.count)} of ${e(gap.total)} relevant jobs</p><p>${e(gap.advice || 'Verify your experience with this skill, then consider targeted practice.')}</p></article>`).join('') || empty('No skill gaps identified in these results.')}</section>`;
@@ -60,6 +65,14 @@
   function suggestionsView() {
     const consent = profileReady() ? `<label class="jm-check"><input type="checkbox" data-jm-input="suggestionConsent" ${state.suggestionConsent?'checked':''}> Allow hosted AI suggestions provider (explicit consent; sends redacted profile/market context externally only if configured)</label>` : '';
     return `<section class="panel"><h2>Resume suggestions ? grounded and local</h2><p class="panel-help">Suggestions use your reviewed profile and current job-market skills. Local/deterministic suggestions are used by default. Hosted AI is optional and requires explicit consent.</p>${profileReady()?`<fieldset ${state.busy?'disabled':''}><label for="jm-target">Target role (optional)</label><input id="jm-target" data-jm-input="target" value="${e(state.target)}" placeholder="e.g. Data Engineer">${consent}${button('suggest','Generate grounded suggestions',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Upload and review a resume first.')}${button('nav-upload','Upload Resume',true)}`}${state.suggestions?`<div class="jm-suggestions">${structured(state.suggestions.suggestions ?? state.suggestions)}</div>`:''}</section>`;
+  }
+  function savedJobsView() {
+    const jobs = arr(state.savedJobs);
+    return `<section class="panel"><h2>Saved jobs</h2><p class="panel-help">Save jobs from search or matches, then track your application status. Saved locally in this browser; synced to your account when signed in.</p>${jobs.length?`<div class="jm-actions"><span class="form-status">${jobs.length} saved job${jobs.length===1?'':'s'}</span></div>`:empty('No saved jobs yet. Save roles from Bengaluru Jobs or My Matches.')}${jobs.map(job => {
+      const url = safeURL(job.source_url || job.sourceUrl || job.url);
+      const status = e(job.status || 'saved');
+      return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(job.location || 'Location not listed')}</p></div><span class="jm-score">${status}</span></div><p>${e(job.source || '')}</p><div class="jm-actions"><label>Status <select data-jm-saved-status="${e(String(job.job_id||job.id))}"><option value="saved" ${status==='saved'?'selected':''}>Saved</option><option value="applied" ${status==='applied'?'selected':''}>Applied</option><option value="interview" ${status==='interview'?'selected':''}>Interview</option><option value="offer" ${status==='offer'?'selected':''}>Offer</option><option value="rejected" ${status==='rejected'?'selected':''}>Rejected</option></select></label>${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">Open listing ?</a>`:''}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${e(String(job.job_id||job.id))}">Remove</button></div></article>`;
+    }).join('')}</section>`;
   }
   function catalogView() {
     const c = state.catalog;
@@ -71,7 +84,7 @@
     paintedView = view;
     $('page-title').textContent = view;
     $('role-count').textContent = state.catalog ? String(state.catalog.total ?? arr(state.catalog.items).length) : '—';
-     $('view-root').innerHTML = `<div class="jobmatch"><div class="jm-session"><p>Resume text and files are sent to this application API only for the requested action, then kept in this browser tab's memory for the session. The app does not intentionally save raw resumes; hosting-provider logs follow their retention rules. External AI is never used automatically and requires explicit opt-in. Clear / delete session removes the local resume, profile and results.</p>${button('clear','Clear / delete session')}</div><p class="jm-status" role="status" aria-live="polite">${e(state.busy ? `${state.busy}…` : state.notice)}</p>${state.error?`<p class="jm-error" role="alert">${e(state.error)}</p>`:''}${view==='Bengaluru Jobs'?catalogView():view==='Upload Resume'?uploadView():view==='Resume Suggestions'?suggestionsView():resultsView()}</div>`;
+     $('view-root').innerHTML = `<div class="jobmatch"><div class="jm-session"><p>Resume text and files are sent to this application API only for the requested action, then kept in this browser tab's memory for the session. The app does not intentionally save raw resumes; hosting-provider logs follow their retention rules. External AI is never used automatically and requires explicit opt-in. Clear / delete session removes the local resume, profile and results.</p>${button('clear','Clear / delete session')}</div><p class="jm-status" role="status" aria-live="polite">${e(state.busy ? `${state.busy}…` : state.notice)}</p>${state.error?`<p class="jm-error" role="alert">${e(state.error)}</p>`:''}${view==='Bengaluru Jobs'?catalogView():view==='Upload Resume'?uploadView():view==='Resume Suggestions'?suggestionsView():view==='Saved Jobs'?savedJobsView():resultsView()}</div>`;
       const scopeBanner=$('scope-banner');if(scopeBanner)scopeBanner.innerHTML=e(view==='Bengaluru Jobs'?scopeMessage():'India Insights is the broader configured dataset, not the full Indian job market. Bengaluru Jobs is a separate Bengaluru-only feed.');const bengaluruTab=$('scope-bengaluru'),indiaTab=$('scope-india');if(bengaluruTab&&indiaTab){const bengaluru=view==='Bengaluru Jobs';bengaluruTab.classList.toggle('active',bengaluru);indiaTab.classList.toggle('active',!bengaluru);bengaluruTab.ariaSelected=String(bengaluru);indiaTab.ariaSelected=String(!bengaluru);}
     toggleNav();
   }
@@ -123,7 +136,7 @@
       if (kind.startsWith('parse')) {
         if (!result.profile || typeof result.profile !== 'object' || Array.isArray(result.profile)) throw Error('The parser returned no usable profile. Try pasting plain text.');
         state.profile = result.profile; state.matches = null; state.suggestions = null; state.notice='Resume parsed. Review and correct your extracted profile below.';
-      } else if (kind==='match') { state.matches=result; state.notice='Matching complete. Explore My Matches, Role Fit and Skill Gaps.'; }
+      } else if (kind==='match') { state.matches=result; state.showAllMatches=false; state.notice='Matching complete. Explore My Matches, Role Fit and Skill Gaps.'; }
       else { state.suggestions=result; state.notice='Suggestions received. Verify them before editing your resume.'; }
     } catch (error) { if (epoch !== generation) return; if(error.externalUnavailable){state.error='';state.embeddings=false;state.matchConsent=false;state.suggestionConsent=false;state.notice='External AI is not configured on the server. Baseline matching remains available — turn off hosted embeddings and run matching again.';}else if(error?.name==='AbortError'){state.error='Semantic matching took too long to respond. The server may be waking up; try again in a moment, or turn off semantic matching for immediate baseline matching.';}else state.error=error.message || 'The service is unavailable. Please retry.'; }
     finally { if (epoch === generation) { state.busy=''; paint(); } }
@@ -159,6 +172,15 @@
     }
   });
    $('view-root').addEventListener('change',event => {
+      const savedId = event.target.dataset.jmSavedStatus;
+      if (savedId) {
+        state.savedJobs = state.savedJobs.map(j => String(j.job_id||j.id)===String(savedId) ? {...j, status:event.target.value} : j);
+        try{localStorage.setItem('bizchat_saved_jobs', JSON.stringify(state.savedJobs));}catch(_){}
+        if (typeof authSession !== 'undefined' && authSession && typeof fetchAPI === 'function') {
+          fetchAPI('/saved/jobs', {method:'POST', headers:{Authorization:`Bearer ${authSession.access_token}`,'Content-Type':'application/json'}, body: JSON.stringify({schema_version:1,jobs:state.savedJobs})}).catch(()=>{});
+        }
+        return;
+      }
       if (event.target.id==='jm-scope') { state.scope=event.target.value; state.page=1; state.catalog=null; loadCatalog(); }
       if (event.target.dataset.jmInput==='includeStale') { state.includeStale=!!event.target.checked; state.page=1; state.catalog=null; loadCatalog(); }
     if (event.target.id!=='jm-file') return;
@@ -177,6 +199,7 @@
     else if (action==='previous' || action==='next') { state.page += action==='next'?1:-1; loadCatalog(); }
     else if (action==='catalog-refresh') loadCatalog();
     else if (action==='reset-filters') { Object.assign(state,{query:'',source:'',company:'',role:'',skillQuery:'',page:1}); loadCatalog(); }
+    else if (action==='show-all-matches') { state.showAllMatches = true; paint(); }
     else if (action==='save-job') {
       const id = control.dataset.jobId;
       const pool = [...arr(state.catalog?.items), ...arr(state.matches?.items)];
@@ -184,7 +207,7 @@
       if (!job) return;
       const exists = state.savedJobs.some(j => String(j.job_id||j.id) === String(id));
       state.savedJobs = exists ? state.savedJobs.filter(j => String(j.job_id||j.id) !== String(id)) : [{job_id:id,title:job.title,company:job.company,location:job.location,source_url:job.source_url||job.sourceUrl||job.url,source:job.source,saved_at:new Date().toISOString()}, ...state.savedJobs].slice(0,50);
-      localStorage.setItem('bizchat_saved_jobs', JSON.stringify(state.savedJobs));
+      try{localStorage.setItem('bizchat_saved_jobs', JSON.stringify(state.savedJobs));}catch(_){}
       if (typeof authSession !== 'undefined' && authSession && typeof fetchAPI === 'function') {
         fetchAPI('/saved/jobs', {method:'POST', headers:{Authorization:`Bearer ${authSession.access_token}`,'Content-Type':'application/json'}, body: JSON.stringify({schema_version:1,jobs:state.savedJobs})}).catch(()=>{});
       }
