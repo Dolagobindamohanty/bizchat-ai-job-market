@@ -71,7 +71,9 @@
     return `<section class="panel"><h2>Saved jobs</h2><p class="panel-help">Save jobs from search or matches, then track your application status. Saved locally in this browser; synced to your account when signed in.</p>${jobs.length?`<div class="jm-actions"><span class="form-status">${jobs.length} saved job${jobs.length===1?'':'s'}</span></div>`:empty('No saved jobs yet. Save roles from Bengaluru Jobs or My Matches.')}${jobs.map(job => {
       const url = safeURL(job.source_url || job.sourceUrl || job.url);
       const status = e(job.status || 'saved');
-      return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(job.location || 'Location not listed')}</p></div><span class="jm-score">${status}</span></div><p>${e(job.source || '')}</p><div class="jm-actions"><label>Status <select data-jm-saved-status="${e(String(job.job_id||job.id))}"><option value="saved" ${status==='saved'?'selected':''}>Saved</option><option value="applied" ${status==='applied'?'selected':''}>Applied</option><option value="interview" ${status==='interview'?'selected':''}>Interview</option><option value="offer" ${status==='offer'?'selected':''}>Offer</option><option value="rejected" ${status==='rejected'?'selected':''}>Rejected</option></select></label>${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">Open listing ?</a>`:''}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${e(String(job.job_id||job.id))}">Remove</button></div></article>`;
+      const id = e(String(job.job_id||job.id));
+      const timeline = arr(job.timeline).slice(-5).map(t => `<li>${e(t.status||'')} ? ${e(String(t.at||'').slice(0,10))}</li>`).join('');
+      return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(job.location || 'Location not listed')}</p></div><span class="jm-score">${status}</span></div><p>${e(job.source || '')}</p><div class="jm-fields"><label>Status <select data-jm-saved-status="${id}"><option value="saved" ${status==='saved'?'selected':''}>Saved</option><option value="applied" ${status==='applied'?'selected':''}>Applied</option><option value="interview" ${status==='interview'?'selected':''}>Interview</option><option value="offer" ${status==='offer'?'selected':''}>Offer</option><option value="rejected" ${status==='rejected'?'selected':''}>Rejected</option></select></label><label>Applied date<input type="date" data-jm-saved-field="applied_at" data-job-id="${id}" value="${e(job.applied_at||'')}"></label></div><label>Notes<textarea data-jm-saved-field="notes" data-job-id="${id}" rows="2" placeholder="Interview notes, contact, next step...">${e(job.notes||'')}</textarea></label>${timeline?`<details><summary>Timeline</summary><ul>${timeline}</ul></details>`:''}<div class="jm-actions">${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">Open listing ?</a>`:''}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${id}">Remove</button></div></article>`;
     }).join('')}</section>`;
   }
   function catalogView() {
@@ -172,13 +174,33 @@
     }
   });
    $('view-root').addEventListener('change',event => {
-      const savedId = event.target.dataset.jmSavedStatus;
-      if (savedId) {
-        state.savedJobs = state.savedJobs.map(j => String(j.job_id||j.id)===String(savedId) ? {...j, status:event.target.value} : j);
+      const savedField = event.target.dataset.jmSavedField;
+      const savedJobId = event.target.dataset.jobId;
+      if (savedField && savedJobId) {
+        state.savedJobs = state.savedJobs.map(j => String(j.job_id||j.id)===String(savedJobId) ? {...j, [savedField]: event.target.value} : j);
         try{localStorage.setItem('bizchat_saved_jobs', JSON.stringify(state.savedJobs));}catch(_){}
         if (typeof authSession !== 'undefined' && authSession && typeof fetchAPI === 'function') {
           fetchAPI('/saved/jobs', {method:'POST', headers:{Authorization:`Bearer ${authSession.access_token}`,'Content-Type':'application/json'}, body: JSON.stringify({schema_version:1,jobs:state.savedJobs})}).catch(()=>{});
         }
+        return;
+      }
+      const savedId = event.target.dataset.jmSavedStatus;
+      if (savedId) {
+        const now = new Date().toISOString();
+        state.savedJobs = state.savedJobs.map(j => {
+          if (String(j.job_id||j.id)!==String(savedId)) return j;
+          const next = {...j, status:event.target.value};
+          const timeline = Array.isArray(j.timeline) ? j.timeline.slice() : [];
+          timeline.push({status:event.target.value, at:now});
+          next.timeline = timeline.slice(-20);
+          if (event.target.value==='applied' && !next.applied_at) next.applied_at = now.slice(0,10);
+          return next;
+        });
+        try{localStorage.setItem('bizchat_saved_jobs', JSON.stringify(state.savedJobs));}catch(_){}
+        if (typeof authSession !== 'undefined' && authSession && typeof fetchAPI === 'function') {
+          fetchAPI('/saved/jobs', {method:'POST', headers:{Authorization:`Bearer ${authSession.access_token}`,'Content-Type':'application/json'}, body: JSON.stringify({schema_version:1,jobs:state.savedJobs})}).catch(()=>{});
+        }
+        paint();
         return;
       }
       if (event.target.id==='jm-scope') { state.scope=event.target.value; state.page=1; state.catalog=null; loadCatalog(); }
@@ -206,7 +228,8 @@
       const job = pool.find(j => String(j.job_id||j.id) === String(id));
       if (!job) return;
       const exists = state.savedJobs.some(j => String(j.job_id||j.id) === String(id));
-      state.savedJobs = exists ? state.savedJobs.filter(j => String(j.job_id||j.id) !== String(id)) : [{job_id:id,title:job.title,company:job.company,location:job.location,source_url:job.source_url||job.sourceUrl||job.url,source:job.source,saved_at:new Date().toISOString()}, ...state.savedJobs].slice(0,50);
+      const now = new Date().toISOString();
+      state.savedJobs = exists ? state.savedJobs.filter(j => String(j.job_id||j.id) !== String(id)) : [{job_id:id,title:job.title,company:job.company,location:job.location,source_url:job.source_url||job.sourceUrl||job.url,source:job.source,status:'saved',saved_at:now,applied_at:'',notes:'',timeline:[{status:'saved',at:now}]}, ...state.savedJobs].slice(0,50);
       try{localStorage.setItem('bizchat_saved_jobs', JSON.stringify(state.savedJobs));}catch(_){}
       if (typeof authSession !== 'undefined' && authSession && typeof fetchAPI === 'function') {
         fetchAPI('/saved/jobs', {method:'POST', headers:{Authorization:`Bearer ${authSession.access_token}`,'Content-Type':'application/json'}, body: JSON.stringify({schema_version:1,jobs:state.savedJobs})}).catch(()=>{});
