@@ -102,6 +102,7 @@ class DatabaseRepository:
         self._saved_job_items: dict[str, list[dict[str, Any]]] = {}
         self._job_reports: list[dict[str, Any]] = []
         self._connection_factory = None
+        self._db_init_error: str | None = None
         if self.database_url:
             try:
                 import psycopg
@@ -109,6 +110,10 @@ class DatabaseRepository:
                 self._ensure_schema()
             except ImportError as exc:
                 raise RuntimeError("DATABASE_URL is set but psycopg is not installed") from exc
+            except Exception as exc:
+                # Keep read-only CSV features alive in serverless if DB is unreachable.
+                self._db_init_error = str(exc)[:200]
+                self._connection_factory = None
 
     @property
     def postgres_enabled(self) -> bool:
