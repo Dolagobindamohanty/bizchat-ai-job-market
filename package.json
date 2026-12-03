@@ -6,7 +6,7 @@
     "build": "node scripts/build-frontend.mjs",
     "check": "node --check frontend/app.js && node --check frontend/dashboard-views.js && node --check frontend/jobmatch.js"
   },
-  "devDependencies": {
+  "dependencies": {
     "esbuild": "^0.25.0"
   }
 }
