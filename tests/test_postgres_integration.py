@@ -16,3 +16,13 @@ def test_postgres_repository_roundtrip(tmp_path):
     rows = repo.list_user_data(user_id, "profile")
     assert rows and rows[0]["payload"]["role"] == "Engineer"
     assert rows[0]["user_id"] == user_id
+
+@pytest.mark.skipif(not (os.getenv("DATABASE_URL") or "").startswith("postgres"), reason="DATABASE_URL not set to postgres")
+def test_rls_enabled_and_policy_exists():
+    import os, psycopg
+    with psycopg.connect(os.environ["DATABASE_URL"]) as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT relrowsecurity FROM pg_class WHERE relname='saved_user_data'")
+            assert cur.fetchone()[0] is True
+            cur.execute("SELECT COUNT(*) FROM pg_policies WHERE tablename='saved_user_data'")
+            assert cur.fetchone()[0] >= 1

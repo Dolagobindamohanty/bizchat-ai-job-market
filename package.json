@@ -1,0 +1,12 @@
+{
+  "name": "bizchat-frontend",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "build": "node scripts/build-frontend.mjs",
+    "check": "node --check frontend/app.js && node --check frontend/dashboard-views.js && node --check frontend/jobmatch.js"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}

@@ -35,19 +35,25 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements-api.txt
-      - name: Apply schema
+      - name: Apply schema and RLS stubs
         env:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bizchat_test
         run: |
           python - <<'PY'
           import os, psycopg
           from pathlib import Path
-          sql = Path('database/schema.sql').read_text(encoding='utf-8')
-          with psycopg.connect(os.environ['DATABASE_URL']) as conn:
+          db = os.environ['DATABASE_URL']
+          schema = Path('database/schema.sql').read_text(encoding='utf-8')
+          rls = Path('database/supabase-rls.sql').read_text(encoding='utf-8')
+          with psycopg.connect(db) as conn:
               with conn.cursor() as cur:
-                  cur.execute(sql)
+                  cur.execute("CREATE SCHEMA IF NOT EXISTS auth;")
+                  cur.execute("CREATE OR REPLACE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;")
+                  cur.execute("DO $$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF; IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF; END $$;")
+                  cur.execute(schema)
+                  cur.execute(rls)
               conn.commit()
-          print('schema applied')
+          print('schema and rls applied')
           PY
       - name: Run Postgres integration tests
         env:
