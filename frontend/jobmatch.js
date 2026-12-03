@@ -64,7 +64,13 @@
   }
   function suggestionsView() {
     const consent = profileReady() ? `<label class="jm-check"><input type="checkbox" data-jm-input="suggestionConsent" ${state.suggestionConsent?'checked':''}> Allow hosted AI suggestions provider (explicit consent; sends redacted profile/market context externally only if configured)</label>` : '';
-    return `<section class="panel"><h2>Resume suggestions ? grounded and local</h2><p class="panel-help">Suggestions use your reviewed profile and current job-market skills. Local/deterministic suggestions are used by default. Hosted AI is optional and requires explicit consent.</p>${profileReady()?`<fieldset ${state.busy?'disabled':''}><label for="jm-target">Target role (optional)</label><input id="jm-target" data-jm-input="target" value="${e(state.target)}" placeholder="e.g. Data Engineer">${consent}${button('suggest','Generate grounded suggestions',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Upload and review a resume first.')}${button('nav-upload','Upload Resume',true)}`}${state.suggestions?`<div class="jm-suggestions">${structured(state.suggestions.suggestions ?? state.suggestions)}</div>`:''}</section>`;
+    const plan = arr(state.suggestions?.seven_day_plan).map(item => `<article class="jm-job"><h3>Day ${e(item.day)} ? ${e(item.skill)}</h3><p>${e(item.task)}</p><p><b>Proof:</b> ${e(item.proof || 'Verifiable artifact or bullet.')}</p></article>`).join('');
+    const rawSugg = state.suggestions?.suggestions;
+    const suggArr = Array.isArray(rawSugg) ? rawSugg : [];
+    const sugg = suggArr.length && suggArr.every(i => i && typeof i === 'object' && ('skill' in i || 'action' in i))
+      ? suggArr.map(item => `<article class="jm-job"><h3>${e(item.skill)}</h3><p><b>${e(item.action || 'suggestion')}</b> ? ${e(item.jobs_requesting_skill ?? 0)} jobs</p><p>${e(item.advice || '')}</p>${item.bullet_template?`<p><b>Bullet template:</b> ${e(item.bullet_template)}</p>`:''}</article>`).join('')
+      : (rawSugg ? structured(rawSugg) : '');
+    return `<section class="panel"><h2>Resume suggestions ? grounded and local</h2><p class="panel-help">Suggestions use your reviewed profile and current job-market skills. Local/deterministic suggestions are used by default. Hosted AI is optional and requires explicit consent.</p>${profileReady()?`<fieldset ${state.busy?'disabled':''}><label for="jm-target">Target role (optional)</label><input id="jm-target" data-jm-input="target" value="${e(state.target)}" placeholder="e.g. Data Engineer">${consent}${button('suggest','Generate grounded suggestions',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Upload and review a resume first.')}${button('nav-upload','Upload Resume',true)}`}${state.suggestions?`<div class="jm-suggestions">${plan?`<h3>7-day plan</h3>${plan}`:''}${sugg?`<h3>Skill actions</h3>${sugg}`:''}</div>`:''}</section>`;
   }
   function savedJobsView() {
     const jobs = arr(state.savedJobs);
@@ -100,6 +106,7 @@
     return response.json();
   }
   const post = (path,body) => request(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},body.use_embeddings===true || path==='/resume/suggestions');
+  const track = event => { try { fetchAPI('/metrics/event',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({event})}); } catch (_) {} };
   async function loadCatalog() {
     const id = ++catalogRequest, epoch = generation;
     writeShareState();
@@ -137,9 +144,9 @@
       if (epoch !== generation) return;
       if (kind.startsWith('parse')) {
         if (!result.profile || typeof result.profile !== 'object' || Array.isArray(result.profile)) throw Error('The parser returned no usable profile. Try pasting plain text.');
-        state.profile = result.profile; state.matches = null; state.suggestions = null; state.notice='Resume parsed. Review and correct your extracted profile below.';
-      } else if (kind==='match') { state.matches=result; state.showAllMatches=false; state.notice='Matching complete. Explore My Matches, Role Fit and Skill Gaps.'; }
-      else { state.suggestions=result; state.notice='Suggestions received. Verify them before editing your resume.'; }
+        state.profile = result.profile; state.matches = null; state.suggestions = null; state.notice='Resume parsed. Review and correct your extracted profile below.'; track('resume_parsed');
+      } else if (kind==='match') { state.matches=result; state.showAllMatches=false; state.notice='Matching complete. Explore My Matches, Role Fit and Skill Gaps.'; track('match_completed'); }
+      else { state.suggestions=result; state.notice='Suggestions received. Verify them before editing your resume.'; track('suggestions_generated'); }
     } catch (error) { if (epoch !== generation) return; if(error.externalUnavailable){state.error='';state.embeddings=false;state.matchConsent=false;state.suggestionConsent=false;state.notice='External AI is not configured on the server. Baseline matching remains available — turn off hosted embeddings and run matching again.';}else if(error?.name==='AbortError'){state.error='Semantic matching took too long to respond. The server may be waking up; try again in a moment, or turn off semantic matching for immediate baseline matching.';}else state.error=error.message || 'The service is unavailable. Please retry.'; }
     finally { if (epoch === generation) { state.busy=''; paint(); } }
   }

@@ -221,6 +221,7 @@ async def lifespan(_: FastAPI):
 
 
 logger = logging.getLogger("bizchat.api")
+FUNNEL_EVENTS: dict[str, int] = defaultdict(int)
 
 
 app = FastAPI(title="BizChat API", version="2.0.0", lifespan=lifespan)
@@ -428,6 +429,20 @@ def filtered_jobs_dependency(
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/api/metrics/event")
+def record_metric_event(payload: dict) -> dict[str, str]:
+    event = str(payload.get("event", "")).strip().lower().replace(" ", "_")[:64]
+    if event:
+        FUNNEL_EVENTS[event] += 1
+        logger.info("funnel_event", extra={"event": event})
+    return {"status": "ok"}
+
+
+@app.get("/api/metrics/funnel")
+def funnel_metrics(user_id: str = Depends(admin_user)) -> dict[str, int]:
+    return dict(FUNNEL_EVENTS)
 
 
 @app.get("/api/validation", response_model=ValidationResponse)

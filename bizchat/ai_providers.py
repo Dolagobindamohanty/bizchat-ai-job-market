@@ -228,10 +228,25 @@ def deterministic_suggestions(profile: dict, matched_jobs: list[dict], *, target
                         "advice": f"If targeting these roles, consider learning {skill} through a project; add it to your resume only after you can demonstrate it.",
                         "jobs_requesting_skill": counts[skill]}
                        for skill in missing[:max(0, 8 - len(suggestions))])
+    focus = missing[:2] + [s for s in known[:1] if s not in missing[:2]]
+    plan_templates = [
+        "Review job descriptions and identify where {skill} appears; note the exact task/outcome employers want.",
+        "Complete a focused tutorial or docs walkthrough for {skill} and capture notes.",
+        "Build a small proof artifact using {skill} (mini project, notebook, script, or test).",
+        "Apply {skill} to a realistic problem related to {role}; document decisions and tradeoffs.",
+        "Validate your work: test it, measure it, or compare before/after results.",
+        "Write a resume bullet with verifiable evidence: action, {skill}, and outcome.",
+        "Publish or package the artifact (GitHub/README/demo) and prepare to explain it in interviews."
+    ]
+    role = target_role or (safe.get("titles") or ["target role"])[0]
+    seven_day_plan = []
+    for day, template in enumerate(plan_templates, start=1):
+        skill = focus[(day - 1) % len(focus)] if focus else "a target skill"
+        seven_day_plan.append({"day": day, "skill": skill, "task": template.format(skill=skill, role=role), "proof": "Add a verifiable artifact or bullet only after you can demonstrate it."})
     return {"suggestions": suggestions, "matched_skills": known, "missing_skills": missing,
             "jobs_considered": min(20, len(matched_jobs)),
+            "seven_day_plan": seven_day_plan,
             "integration": "local deterministic fallback; no external AI call"}
-
 
 def semantic_scores(profile: dict, jobs: list[dict], *, consent: bool = False) -> dict[str, float]:
     config = _config("EMBEDDING", consent)

@@ -167,7 +167,7 @@ def test_local_semantic_matching_and_grounded_suggestions_require_no_external_co
       const req=calls.find(call=>call.path.endsWith('/resume/suggestions'));
       assert.equal(req.body.consent_external,false);assert.equal(req.body.target_role,'ML Engineer');
       assert(root.innerHTML.includes('&lt;script&gt;unsafe&lt;/script&gt;'));
-      const count=calls.length;click('suggest');await tick();assert.equal(calls.length,count+1);
+      const count=calls.filter(c=>!c.path.endsWith('/metrics/event')).length;click('suggest');await tick();assert.equal(calls.filter(c=>!c.path.endsWith('/metrics/event')).length,count+1);
     """)
 
 
