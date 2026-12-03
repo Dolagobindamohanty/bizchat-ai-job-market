@@ -656,6 +656,7 @@ SAVED_PAYLOAD_SCHEMAS = {
     "search": {"str": {"city", "source", "query", "scope", "role", "company", "skills", "target_city"}, "list": set(), "dict": set()},
     "profile": {"str": {"target_role", "years_experience"}, "list": {"recommendations", "current_skills", "skills"}, "dict": {"profile"}},
     "learning_plan": {"str": {"target_role"}, "list": {"recommendations", "current_skills"}, "dict": {"profile"}},
+    "saved_jobs": {"str": set(), "list": {"jobs"}, "dict": set()},
 }
 
 
@@ -735,6 +736,16 @@ def save_learning_plan(payload: dict, user_id: str = Depends(current_user), repo
 @app.get("/api/saved/learning-plan", response_model=list[SavedDataResponse], include_in_schema=False)
 def saved_learning_plans(user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> list[SavedDataResponse]:
     return list_data("learning_plan", user_id, repo)
+
+
+@app.post("/api/saved/jobs", response_model=SavedDataResponse)
+def save_jobs(payload: dict, user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> SavedDataResponse:
+    return save_data("saved_jobs", payload, user_id, repo)
+
+
+@app.get("/api/saved/jobs", response_model=list[SavedDataResponse])
+def saved_jobs(user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> list[SavedDataResponse]:
+    return list_data("saved_jobs", user_id, repo)
 
 
 @app.get("/api/recommendations", response_model=list[LearningRecommendation])

@@ -3,7 +3,7 @@
   'use strict';
   const views = [['Bengaluru Jobs','⌖'],['Upload Resume','↑'],['My Matches','◎'],['Role Fit','◇'],['Skill Gaps','✦'],['Resume Suggestions','↗']];
   NAV.unshift(...views);
-  const state = {text:'',file:null,profile:null,matches:null,suggestions:null,target:'',embeddings:false,lastMatchEmbeddings:false,matchConsent:false,suggestionConsent:false,busy:'',error:'',notice:'',query:'',source:'',company:'',role:'',skillQuery:'',matchSource:'',scope:'bengaluru',includeStale:false,freshnessDays:30,metadata:null,page:1,catalog:null,catalogBusy:false,catalogError:''};
+  const state = {text:'',file:null,profile:null,matches:null,suggestions:null,target:'',embeddings:false,lastMatchEmbeddings:false,matchConsent:false,suggestionConsent:false,busy:'',error:'',notice:'',query:'',source:'',company:'',role:'',skillQuery:'',matchSource:'',scope:'bengaluru',includeStale:false,freshnessDays:30,metadata:null,page:1,catalog:null,catalogBusy:false,catalogError:'',savedJobs:JSON.parse(localStorage.getItem('bizchat_saved_jobs')||'[]')};
   function requestedScope(){const scope=new URLSearchParams(window.location?.search||'').get('scope');return scope==='india'||scope==='ai'||scope==='bengaluru'?scope:'bengaluru';}
   function readShareState(){const params=new URLSearchParams(window.location?.search||''),scope=requestedScope();if(scope==='india')state.scope='bengaluru';else state.scope=scope;if(params.get('q'))state.query=params.get('q');if(params.get('source'))state.source=params.get('source');if(params.get('company'))state.company=params.get('company');if(params.get('role'))state.role=params.get('role');if(params.get('skills'))state.skillQuery=params.get('skills');state.includeStale=params.get('stale')==='1';const page=Number(params.get('page'));if(Number.isInteger(page)&&page>0)state.page=page;}
   function writeShareState(push=false){if(!window.history?.replaceState||!window.location)return;const params=new URLSearchParams(window.location.search||'');['scope','q','source','company','role','skills','stale','page'].forEach(key=>params.delete(key));params.set('scope',view==='Overview'?'india':state.scope);if(view!=='Overview'){if(state.query)params.set('q',state.query);if(state.source)params.set('source',state.source);if(state.company)params.set('company',state.company);if(state.role)params.set('role',state.role);if(state.skillQuery)params.set('skills',state.skillQuery);if(state.includeStale)params.set('stale','1');if(state.page>1)params.set('page',String(state.page));}const query=params.toString(),url=`${window.location.pathname}${query?`?${query}`:''}${window.location.hash||''}`;(push?window.history.pushState:window.history.replaceState).call(window.history,null,'',url);}
@@ -176,13 +176,29 @@
     else if (action==='nav-matches') setView('My Matches');
     else if (action==='previous' || action==='next') { state.page += action==='next'?1:-1; loadCatalog(); }
     else if (action==='catalog-refresh') loadCatalog();
-     else if (action==='reset-filters') { Object.assign(state,{query:'',source:'',company:'',role:'',skillQuery:'',page:1}); loadCatalog(); }
+    else if (action==='reset-filters') { Object.assign(state,{query:'',source:'',company:'',role:'',skillQuery:'',page:1}); loadCatalog(); }
+    else if (action==='save-job') {
+      const id = control.dataset.jobId;
+      const pool = [...arr(state.catalog?.items), ...arr(state.matches?.items)];
+      const job = pool.find(j => String(j.job_id||j.id) === String(id));
+      if (!job) return;
+      const exists = state.savedJobs.some(j => String(j.job_id||j.id) === String(id));
+      state.savedJobs = exists ? state.savedJobs.filter(j => String(j.job_id||j.id) !== String(id)) : [{job_id:id,title:job.title,company:job.company,location:job.location,source_url:job.source_url||job.sourceUrl||job.url,source:job.source,saved_at:new Date().toISOString()}, ...state.savedJobs].slice(0,50);
+      localStorage.setItem('bizchat_saved_jobs', JSON.stringify(state.savedJobs));
+      if (typeof authSession !== 'undefined' && authSession && typeof fetchAPI === 'function') {
+        fetchAPI('/saved/jobs', {method:'POST', headers:{Authorization:`Bearer ${authSession.access_token}`,'Content-Type':'application/json'}, body: JSON.stringify({schema_version:1,jobs:state.savedJobs})}).catch(()=>{});
+      }
+      paint();
+    }
     else run(action);
   });
+   const isSaved = id => state.savedJobs.some(j => String(j.job_id||j.id) === String(id));
    cards = function(items,matched=false) {
      return arr(items).map(job => {
        const url = safeURL(job.source_url || job.sourceUrl || job.url);
-       return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} · ${e(locationLabel(job))}</p></div>${matched?`<strong class="jm-score">${e(score(job.score))}</strong>`:''}</div><p>${e(job.source || 'Source not listed')} · ${e(job.remote_type === 'Unknown' || !job.remote_type ? 'Not provided by employer' : job.remote_type)}</p><p class="job-freshness">${freshness(job)}</p><p>${e(words(job.skills) || 'Not provided by employer')}</p>${matched?`<p><b>Matched skills:</b> ${e(words(job.matched_skills) || 'None identified')}</p><p><b>Not identified in your profile:</b> ${e(words(job.missing_skills) || 'None identified')} — verify and correct your profile.</p><p>${e(job.reason || '')}</p><details><summary>Score breakdown</summary>${structured(job.breakdown || {})}</details>`:''}${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">View source listing ↗</a>`:'<span class="form-status">No secure source link available</span>'}</article>`;
+       const id = String(job.job_id || job.id || '');
+       const saved = isSaved(id);
+       return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(locationLabel(job))}</p></div>${matched?`<strong class="jm-score">${e(score(job.score))}</strong>`:''}</div><p>${e(job.source || 'Source not listed')} ? ${e(job.remote_type === 'Unknown' || !job.remote_type ? 'Not provided by employer' : job.remote_type)}</p><p class="job-freshness">${freshness(job)}</p><p>${e(words(job.skills) || 'Not provided by employer')}</p>${matched?`<p><b>Matched skills:</b> ${e(words(job.matched_skills) || 'None identified')}</p><p><b>Not identified in your profile:</b> ${e(words(job.missing_skills) || 'None identified')} ? verify and correct your profile.</p><p>${e(job.reason || '')}</p><details><summary>Score breakdown</summary>${structured(job.breakdown || {})}</details>`:''}<div class="jm-actions">${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">View source listing ?</a>`:'<span class="form-status">No secure source link available</span>'}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${e(id)}">${saved?'Saved':'Save job'}</button></div></article>`;
      }).join('');
    };
    // setup() has already registered the nav's delegated click listener.

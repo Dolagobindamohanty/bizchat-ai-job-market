@@ -55,7 +55,7 @@ CREATE INDEX IF NOT EXISTS job_runs_run_date_idx ON job_runs(run_date DESC);
 CREATE TABLE IF NOT EXISTS saved_user_data (
     id UUID PRIMARY KEY,
     user_id TEXT NOT NULL,
-    data_type TEXT NOT NULL CHECK (data_type IN ('profile', 'search', 'learning_plan')),
+    data_type TEXT NOT NULL CHECK (data_type IN ('profile', 'search', 'learning_plan', 'saved_jobs')),
     payload JSONB NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL

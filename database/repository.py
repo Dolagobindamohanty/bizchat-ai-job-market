@@ -108,7 +108,7 @@ class DatabaseRepository:
             return sorted(self._runs, key=lambda item: (item["run_date"], item["started_at"], item["id"]), reverse=True)[:limit]
 
     def save_user_data(self, user_id: str, data_type: str, payload: dict[str, Any]) -> dict[str, Any]:
-        if data_type not in {"profile", "search", "learning_plan"}:
+        if data_type not in {"profile", "search", "learning_plan", "saved_jobs"}:
             raise ValueError("unsupported saved data type")
         if len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8")) > 20 * 1024:
             raise ValueError("saved payload exceeds the 20KB limit")
