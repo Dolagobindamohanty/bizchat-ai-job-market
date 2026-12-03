@@ -229,6 +229,7 @@
     else if (action==='catalog-refresh') loadCatalog();
     else if (action==='reset-filters') { Object.assign(state,{query:'',source:'',company:'',role:'',skillQuery:'',page:1}); loadCatalog(); }
     else if (action==='show-all-matches') { state.showAllMatches = true; paint(); }
+    else if (action==='report-job') { track('job_reported'); state.notice='Thanks ? please verify the listing at source and report closed/broken jobs via the repository issue tracker.'; paint(); }
     else if (action==='save-job') {
       const id = control.dataset.jobId;
       const pool = [...arr(state.catalog?.items), ...arr(state.matches?.items)];
@@ -247,11 +248,13 @@
   });
    const isSaved = id => state.savedJobs.some(j => String(j.job_id||j.id) === String(id));
    cards = function(items,matched=false) {
-     return arr(items).map(job => {
+     const seen = new Set();
+     const deduped = arr(items).filter(job => { const id = String(job.job_id||job.id||job.source_url||''); if(!id || seen.has(id)) return !id; seen.add(id); return true; });
+     return deduped.map(job => {
        const url = safeURL(job.source_url || job.sourceUrl || job.url);
        const id = String(job.job_id || job.id || '');
        const saved = isSaved(id);
-       return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(locationLabel(job))}</p></div>${matched?`<strong class="jm-score">${e(score(job.score))}</strong>`:''}</div><p>${e(job.source || 'Source not listed')} ? ${e(job.remote_type === 'Unknown' || !job.remote_type ? 'Not provided by employer' : job.remote_type)}</p><p class="job-freshness">${freshness(job)}</p><p>${e(words(job.skills) || 'Not provided by employer')}</p>${matched?`<p><b>Matched skills:</b> ${e(words(job.matched_skills) || 'None identified')}</p><p><b>Not identified in your profile:</b> ${e(words(job.missing_skills) || 'None identified')} ? verify and correct your profile.</p><p>${e(job.reason || '')}</p><details><summary>Score breakdown</summary>${structured(job.breakdown || {})}</details>`:''}<div class="jm-actions">${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">View source listing ?</a>`:'<span class="form-status">No secure source link available</span>'}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${e(id)}">${saved?'Saved':'Save job'}</button></div></article>`;
+       return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(locationLabel(job))}</p></div>${matched?`<strong class="jm-score">${e(score(job.score))}</strong>`:''}</div><p>${e(job.source || 'Source not listed')} ? ${e(job.remote_type === 'Unknown' || !job.remote_type ? 'Not provided by employer' : job.remote_type)}</p><p class="job-freshness">${freshness(job)}</p><p>${e(words(job.skills) || 'Not provided by employer')}</p>${matched?`<p><b>Matched skills:</b> ${e(words(job.matched_skills) || 'None identified')}</p><p><b>Not identified in your profile:</b> ${e(words(job.missing_skills) || 'None identified')} ? verify and correct your profile.</p><p>${e(job.reason || '')}</p><details><summary>Score breakdown</summary>${structured(job.breakdown || {})}</details>`:''}<div class="jm-actions">${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">View source listing ?</a>`:'<span class="form-status">No secure source link available</span>'}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${e(id)}">${saved?'Saved':'Save job'}</button><button type="button" class="secondary" data-jm-action="report-job" data-job-id="${e(id)}">Report issue</button></div></article>`;
      }).join('');
    };
    // setup() has already registered the nav's delegated click listener.
