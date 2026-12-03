@@ -4,7 +4,7 @@ import json
 import os
 import threading
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 
@@ -156,7 +156,17 @@ class DatabaseRepository:
 
     @staticmethod
     def _json_dates(record: dict[str, Any]) -> dict[str, Any]:
-        return {key: value.isoformat() if isinstance(value, (datetime,)) or hasattr(value, "isoformat") and key.endswith(("_at", "_date")) else value for key, value in record.items()}
+        normalized: dict[str, Any] = {}
+        for key, value in record.items():
+            if isinstance(value, datetime):
+                normalized[key] = value.isoformat()
+            elif isinstance(value, date):
+                normalized[key] = value.isoformat()
+            elif hasattr(value, "isoformat") and key.endswith(("_at", "_date")):
+                normalized[key] = value.isoformat()
+            else:
+                normalized[key] = value
+        return normalized
 
 
 _repository = DatabaseRepository()

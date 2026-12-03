@@ -10,6 +10,7 @@ from bizchat.job_classifier import classify_job
 
 
 def test_main_app_parse_match_and_discovery(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_FRESHNESS_DAYS", "3650")
     monkeypatch.setattr(main, "DATA_PATH", Path(__file__).resolve().parents[1] / "data/raw/jobs-greenhouse-india.csv")
     main.RequestGuardMiddleware._requests.clear()
     client = TestClient(main.app)
@@ -59,6 +60,7 @@ def test_job_skills_enrich_legacy_ai_only_taxonomy():
 
 
 def test_real_multisource_snapshot_works_in_both_dashboards(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_FRESHNESS_DAYS", "3650")
     monkeypatch.setattr(main, "DATA_PATH", Path(__file__).resolve().parents[1] / "data/raw/jobs-india.csv")
     main.RequestGuardMiddleware._requests.clear()
     client = TestClient(main.app)

@@ -1,0 +1,55 @@
+name: Postgres integration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "database/**"
+      - "tests/test_postgres_integration.py"
+      - "tests/test_database_security.py"
+      - ".github/workflows/postgres-integration.yml"
+
+jobs:
+  postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_USER: postgres
+          POSTGRES_DB: bizchat_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U postgres -d bizchat_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-api.txt
+      - name: Apply schema
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bizchat_test
+        run: |
+          python - <<'PY'
+          import os, psycopg
+          from pathlib import Path
+          sql = Path('database/schema.sql').read_text(encoding='utf-8')
+          with psycopg.connect(os.environ['DATABASE_URL']) as conn:
+              with conn.cursor() as cur:
+                  cur.execute(sql)
+              conn.commit()
+          print('schema applied')
+          PY
+      - name: Run Postgres integration tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/bizchat_test
+        run: pytest -q tests/test_postgres_integration.py tests/test_database_security.py

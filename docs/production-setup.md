@@ -77,11 +77,35 @@ authorized API/export → normalize → validate → deduplicate → persist →
 
 The recommendation endpoint accepts `current_skills`, `target_role`, `years_experience`, and `desired_salary_lpa`. It combines demand and salary fit and returns a score and explanation. The Learn next view exposes these inputs and displays skill gaps.
 
+## Production hardening
+
+Set these environment variables in production:
+
+```text
+CORS_ALLOWED_ORIGINS=https://bizchat-ai-job-market.vercel.app
+TRUSTED_PROXY_IPS=<render-or-proxy-ip-list>
+BIZCHAT_FRESHNESS_DAYS=30
+BIZCHAT_AS_OF_DATE=   # optional ISO date for deterministic freshness/testing
+```
+
+- `CORS_ALLOWED_ORIGINS`: comma-separated exact origins. When unset, the API falls back to the Vercel project/localhost regex for local development.
+- `TRUSTED_PROXY_IPS`: comma-separated proxy IPs trusted for `X-Forwarded-For` in rate limiting.
+- `BIZCHAT_AS_OF_DATE`: optional reference date (`YYYY-MM-DD`) for deterministic freshness calculations in tests or reproducible runs.
+
+## Monitoring
+
+- Alert when `/api/health` or `/api/validation` fails, or when `deployment_safe` is false.
+- Alert on stale snapshots: check `freshness_counts`, `latest_collected_at`, and data-quality timestamps.
+- Track frontend fallback-to-sample mode (data-status/banner) via client telemetry or uptime checks against `/api/jobs`.
+- Alert on collector/job-run failures (`/api/job-history` for admins; `job_runs` table).
+- Keep `.env` gitignored; never commit service-role keys or provider secrets.
+
 ## Deployment checks
 
 ```powershell
 Invoke-RestMethod "https://bizchat-ai-job-market.onrender.com/api/health"
 Invoke-RestMethod "https://bizchat-ai-job-market.onrender.com/api/validation"
+Invoke-RestMethod "https://bizchat-ai-job-market.onrender.com/api/data-quality"
 ```
 
 The Vercel site remains browseable without Supabase; saving is disabled with an explicit message instead of failing silently.

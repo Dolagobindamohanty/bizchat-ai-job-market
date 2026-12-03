@@ -150,8 +150,9 @@ def test_multisource_listing_and_resume_matching():
 
 
 def test_bengaluru_discovery_excludes_2023_jobs_until_include_stale():
+    today = pd.Timestamp.today().date().isoformat()
     rows = pd.DataFrame([
-        {"job_id": "fresh", "title": "AI Engineer", "company": "CurrentCo", "location": "Bengaluru", "skills": ["Python"], "description": "AI", "posted_date": "2026-10-01", "collected_at": "2026-10-20T00:00:00Z"},
+        {"job_id": "fresh", "title": "AI Engineer", "company": "CurrentCo", "location": "Bengaluru", "skills": ["Python"], "description": "AI", "posted_date": today, "collected_at": "2026-10-20T00:00:00Z"},
         {"job_id": "stale", "title": "AI Engineer", "company": "OldCo", "location": "Bengaluru", "skills": ["Python"], "description": "AI", "posted_date": "2023-01-01", "collected_at": "2026-10-20T00:00:00Z"},
     ])
     app = FastAPI()

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from datetime import date, timedelta
 import ipaddress
 import json
+import logging
 import os
 import re
 import time
@@ -13,6 +15,7 @@ from typing import Annotated
 
 import pandas as pd
 from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
@@ -20,7 +23,7 @@ from starlette.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from bizchat.analytics import (current_only, freshness_counts, freshness_cutoff_days, prepare_jobs,
-                               recommendations, skill_demand, top_cities, roles_over_time,
+                               recommendations, reference_today, skill_demand, top_cities, roles_over_time,
                                salary_distribution_by_role, explode_cities, with_freshness)
 from bizchat.locations import city_tags, matches_city
 from collector.validate import validation_report
@@ -211,7 +214,26 @@ class SavedDataResponse(BaseModel):
     updated_at: str
 
 
-app = FastAPI(title="BizChat API", version="2.0.0")
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    validate_data_path()
+    yield
+
+
+logger = logging.getLogger("bizchat.api")
+
+
+app = FastAPI(title="BizChat API", version="2.0.0", lifespan=lifespan)
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    if isinstance(exc, HTTPException):
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail}, headers=getattr(exc, "headers", None))
+    if isinstance(exc, RequestValidationError):
+        return JSONResponse(status_code=422, content={"detail": exc.errors()})
+    logger.exception("Unhandled API error", extra={"path": request.url.path, "method": request.method})
+    return JSONResponse(status_code=500, content={"detail": "Internal server error"})
 
 
 class RequestGuardMiddleware(BaseHTTPMiddleware):
@@ -299,12 +321,14 @@ class RequestGuardMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+cors_origins = [origin.strip() for origin in os.getenv("CORS_ALLOWED_ORIGINS", "").split(",") if origin.strip()]
+cors_origin_regex = None if cors_origins else r"^(?:https://bizchat-ai-job-market(?:-[a-z0-9-]+)?\.vercel\.app|https?://(?:localhost|127\.0\.0\.1)(?::\d+)?)$"
 app.add_middleware(ResumeBodyLimitMiddleware)
 app.add_middleware(RequestGuardMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[],
-    allow_origin_regex=r"^(?:https://bizchat-ai-job-market(?:-[a-z0-9-]+)?\.vercel\.app|https?://(?:localhost|127\.0\.0\.1)(?::\d+)?)$",
+    allow_origins=cors_origins,
+    allow_origin_regex=cors_origin_regex,
     allow_credentials=False,
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
@@ -329,11 +353,6 @@ def data_version() -> tuple[str, int, int]:
 
 
 app.include_router(create_jobmatch_router(load_jobs, data_version))
-
-
-@app.on_event("startup")
-def validate_configured_data_path() -> None:
-    validate_data_path()
 
 
 def repository() -> DatabaseRepository:
@@ -365,7 +384,7 @@ def filtered_jobs(
     if start_date:
         jobs = jobs[jobs["posted_date"] >= pd.Timestamp(start_date)]
     if end_date:
-        jobs = jobs[jobs["posted_date"] < pd.Timestamp(end_date) + pd.Timedelta(days=1)]
+        jobs = jobs[jobs["posted_date"] < pd.Timestamp(end_date) + pd.Timedelta(1, "D")]
     if role_type:
         jobs = jobs[jobs["role_type"].str.casefold() == role_type.casefold()]
     if experience_level:
@@ -554,7 +573,7 @@ def _metadata(jobs: pd.DataFrame) -> AnalyticsMetadata:
         "locations": sorted(str(value) for value in dataset["location"].dropna().unique()),
     }
     return AnalyticsMetadata(**static, filtered_rows=len(jobs), freshness_cutoff_days=cutoff_days,
-                             freshness_cutoff_date=date.today() - timedelta(days=cutoff_days), freshness_counts=counts,
+                             freshness_cutoff_date=reference_today() - timedelta(days=cutoff_days), freshness_counts=counts,
                              dataset_scope=scope)
 
 
@@ -633,7 +652,42 @@ def job_history(limit: Annotated[int, Query(ge=1, le=100)] = 30, user_id: str = 
     return JobHistoryResponse(items=repo.list_job_runs(limit))
 
 
+SAVED_PAYLOAD_SCHEMAS = {
+    "search": {"str": {"city", "source", "query", "scope", "role", "company", "skills", "target_city"}, "list": set(), "dict": set()},
+    "profile": {"str": {"target_role", "years_experience"}, "list": {"recommendations", "current_skills", "skills"}, "dict": {"profile"}},
+    "learning_plan": {"str": {"target_role"}, "list": {"recommendations", "current_skills"}, "dict": {"profile"}},
+}
+
+
+def _validate_saved_payload(data_type: str, payload: dict) -> dict:
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=422, detail="Saved payload must be a JSON object")
+    schema_version = payload.get("schema_version", 1)
+    if not isinstance(schema_version, int) or schema_version < 1 or schema_version > 10:
+        raise HTTPException(status_code=422, detail="schema_version must be a supported positive integer")
+    payload = {**payload, "schema_version": schema_version}
+    schema = SAVED_PAYLOAD_SCHEMAS.get(data_type)
+    if not schema:
+        return payload
+    for key, value in payload.items():
+        if key == "schema_version":
+            continue
+        if key in schema["str"] and value is not None and not isinstance(value, (str, int, float, bool)):
+            raise HTTPException(status_code=422, detail=f"{key} must be a scalar value")
+        if key in schema["list"] and value is not None and not isinstance(value, list):
+            raise HTTPException(status_code=422, detail=f"{key} must be a list")
+        if key in schema["dict"] and value is not None and not isinstance(value, dict):
+            raise HTTPException(status_code=422, detail=f"{key} must be an object")
+    if data_type == "search" and not any(k in payload for k in ("city", "source", "query", "scope", "role", "company", "skills")):
+        # allow legacy/empty-ish payloads, but keep object shape
+        pass
+    if data_type == "profile" and "profile" in payload and not isinstance(payload["profile"], dict):
+        raise HTTPException(status_code=422, detail="profile must be an object")
+    return payload
+
+
 def save_data(data_type: str, payload: dict, user_id: str, repo: DatabaseRepository) -> SavedDataResponse:
+    payload = _validate_saved_payload(data_type, payload)
     payload_size = len(json.dumps(payload, separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
     if payload_size > 20 * 1024:
         raise HTTPException(status_code=413, detail="Saved payload exceeds the 20KB limit")
@@ -720,8 +774,12 @@ def match_resume(request: ResumeMatchRequest) -> dict:
 
 
 @app.get("/api/trends/forecast")
-def trends_forecast(include_stale: bool = False) -> dict:
-    """Return week-over-week demand and a deterministic next-period baseline."""
+def trends_forecast(include_stale: bool = True) -> dict:
+    """Return week-over-week demand and a deterministic next-period baseline.
+
+    Trends are historical; stale/older postings remain useful for the baseline,
+    so this endpoint includes them by default.
+    """
     return json_safe(trend_forecast(current_only(load_jobs(), include_stale=include_stale)))
 
 

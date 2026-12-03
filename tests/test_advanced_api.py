@@ -31,8 +31,8 @@ def test_trends_forecast_is_labeled_deterministic_baseline():
 
 
 def test_semantic_search_is_deterministic_and_supports_get_and_post():
-    get_response = client.get("/api/search/semantic", params={"q": "Python RAG"})
-    post_response = client.post("/api/search/semantic", json={"query": "Python RAG"})
+    get_response = client.get("/api/search/semantic", params={"q": "Python RAG", "include_stale": "true"})
+    post_response = client.post("/api/search/semantic", json={"query": "Python RAG", "include_stale": True})
     assert get_response.status_code == post_response.status_code == 200
     assert get_response.json()["items"] == post_response.json()["items"]
     assert "pgvector" in get_response.json()["integration"]
@@ -40,7 +40,7 @@ def test_semantic_search_is_deterministic_and_supports_get_and_post():
 
 
 def test_alert_preview_filters_without_attempting_delivery():
-    response = client.post("/api/alerts/preview", json={"filters": {"city": "Bengaluru", "skill": "Python"}})
+    response = client.post("/api/alerts/preview?include_stale=true", json={"filters": {"city": "Bengaluru", "skill": "Python"}})
     assert response.status_code == 200
     body = response.json()
     assert body["matched_jobs"] > 0

@@ -59,6 +59,14 @@ Run the automated checks from the project root:
 pytest -q
 ```
 
+Browser smoke tests (optional, requires Playwright):
+
+```bash
+pip install pytest-playwright
+playwright install chromium
+pytest tests/e2e -q
+```
+
 ## API endpoints
 
 - `GET /api/health`
@@ -89,8 +97,11 @@ POST /api/chat/query
 Public job and analytics results are current-only by default: listings without a
 posted date or older than `BIZCHAT_FRESHNESS_DAYS` (30 by default) are omitted.
 Pass `include_stale=true` on supported query endpoints, or the corresponding
-request field, to inspect older and unknown-date records. Listing responses
-include `freshness_status`, `age_days`, and collection verification timestamps.
+request field, to inspect older and unknown-date records. Trends/forecast
+defaults to `include_stale=true` because it is historical. See
+[`docs/freshness-contract.md`](docs/freshness-contract.md) for the endpoint
+contract. Listing responses include `freshness_status`, `age_days`, and
+collection verification timestamps.
 
 The chat endpoint is intentionally read-only and allowlisted: it maps supported natural-language questions to known analytics intents and never executes arbitrary SQL.
 

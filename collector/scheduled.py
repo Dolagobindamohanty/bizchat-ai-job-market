@@ -24,7 +24,7 @@ def run_scheduled_collection(
                                            jobs_seen=len(rows), jobs_saved=len(rows), source=source,
                                            started_at=started, finished_at=datetime.now(timezone.utc))
         return record
-    except Exception as exc:
+    except Exception:
         return repository.record_job_run(run_date=(run_date or date.today()).isoformat(), status="failed",
-                                         source=source, error=str(exc), started_at=started,
+                                         source=source, error="collection failed", started_at=started,
                                          finished_at=datetime.now(timezone.utc))

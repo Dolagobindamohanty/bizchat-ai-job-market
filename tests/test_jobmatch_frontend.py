@@ -65,6 +65,7 @@ const input = (key,value,field=false)=>{const target=new Element('input');target
 const navigate = name=>run(`setView(${JSON.stringify(name)})`);
 const parse = async()=>{navigate('Upload Resume');input('text','Python engineer with three years experience');click('parse-text');await tick();};
 vm.runInContext(fs.readFileSync('frontend/app.js','utf8'),context,{filename:'app.js'});
+vm.runInContext(fs.readFileSync('frontend/dashboard-views.js','utf8'),context,{filename:'dashboard-views.js'});
 vm.runInContext(fs.readFileSync('frontend/jobmatch.js','utf8'),context,{filename:'jobmatch.js'});
 """
 

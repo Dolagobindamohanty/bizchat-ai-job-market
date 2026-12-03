@@ -40,9 +40,9 @@ def _http_json(url: str, params: dict[str, str], timeout: float = DEFAULT_TIMEOU
         with urlopen(request, timeout=timeout) as response:  # nosec B310 - URL is a fixed provider endpoint
             payload = json.load(response)
     except Exception as exc:
-        raise ProviderError(f"request failed for {url}: {exc}") from exc
+        raise ProviderError("provider request failed") from exc
     if not isinstance(payload, dict):
-        raise ProviderError(f"provider returned a non-object response for {url}")
+        raise ProviderError("provider returned an unexpected response")
     return payload
 
 

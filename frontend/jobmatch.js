@@ -20,7 +20,12 @@
   const freshness = job => { const status = String(job.freshness_status || (Number.isFinite(Number(job.age_days)) ? (Number(job.age_days) <= state.freshnessDays ? 'current' : 'stale') : 'unknown')).toLowerCase(),verification=verificationStatus(job); const age = Number.isFinite(Number(job.age_days)) ? `${job.age_days} day${Number(job.age_days)===1?'':'s'}` : 'unknown'; const verified = dateLabel(job.last_verified || job.collected_at); return `<span class="freshness-badge freshness-${e(status)}">${e(status==='current'?'Recent':status==='stale'?'Stale':'Date unknown')}</span><span class="verification-status verification-${e(verification.toLowerCase().replace(/\s+/g,'-'))}">Status: ${e(verification)}</span><span class="freshness-detail">Age: ${e(age)} · Posted: ${e(dateLabel(job.posted_date || job.posted,'Unknown'))} · Last verified/collected: ${e(verified)} · Confirm still open at source</span>`; };
   const coverage = () => { const metadata = state.metadata || {}, scope = metadata.dataset_scope || {}, facets = state.catalog?.facets || {}, companies = scope.company_count ?? metadata.company_count ?? (facets.companies || []).length, sources = metadata.source_count ?? scope.source_count ?? (facets.sources || []).length; return `Coverage: ${metadata.dataset_rows ?? scope.row_count ?? 'configured'} dataset rows · ${companies || 'configured'} companies · ${sources || 'configured'} sources${scope.locations?.length ? ` · ${scope.locations.length} locations` : ''} · configured public boards only, not the full market`; };
   const scopeMessage = () => `${state.catalog ? `${state.catalog.total ?? arr(state.catalog.items).length} current roles in the Bengaluru feed. ` : ''}${state.scope==='ai'?'Bengaluru AI Jobs':'Bengaluru Jobs'} is a Bengaluru-only feed of explicit Bengaluru tech roles. This is a small, directional sample, not a complete market view. India Insights is the broader configured India dataset, not the full Indian job market. ${coverage()}`;
-  const sourceOptions = selected => ['','greenhouse','lever','ashby'].map(source => `<option value="${source}" ${source===selected?'selected':''}>${source?e(source[0].toUpperCase()+source.slice(1)):'All sources'}</option>`).join('');
+  const knownSources = ['greenhouse','lever','ashby','linkedin','naukri','indeed'];
+  const sourceOptions = selected => {
+    const fromFacets = Array.isArray(state.catalog?.facets?.sources) ? state.catalog.facets.sources.filter(Boolean) : [];
+    const sources = [...new Set([...knownSources, ...fromFacets])];
+    return [''].concat(sources).map(source => `<option value="${source}" ${source===selected?'selected':''}>${source?e(source[0].toUpperCase()+source.slice(1)):'All sources'}</option>`).join('');
+  };
   function structured(value) {
     if (value === null || value === undefined) return '';
     if (Array.isArray(value)) return `<ul>${value.map(item => `<li>${structured(item)}</li>`).join('')}</ul>`;
@@ -42,7 +47,8 @@
      return `<section class="panel"><h2>Upload or paste your resume</h2><p class="panel-help">PDF or DOCX, up to 5 MiB. The selected file or pasted text is sent to this application API only for the requested parse or match action. Raw resume data is not intentionally saved by the app and the response remains in this browser tab; normal hosting logs follow provider retention rules. External AI providers are never used automatically and require explicit opt-in.</p><fieldset ${state.busy?'disabled':''}><label for="jm-text">Resume text</label><textarea id="jm-text" data-jm-input="text" rows="9" placeholder="Paste your resume text here…">${e(state.text)}</textarea><div class="jm-actions">${button('parse-text','Parse pasted text',true,!state.text.trim() || !!state.busy)}</div><label for="jm-file">Or choose a PDF / DOCX file</label><input id="jm-file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><p id="jm-file-label" class="form-status">${e(state.file?.name || 'No file selected')}</p>${button('parse-file','Parse selected file',true,!state.file || !!state.busy)}</fieldset></section>${profileEditor()}`;
   }
   function matchControls() {
-    return `<section class="panel"><h2>Compare your profile with current jobs</h2><p class="panel-help">Baseline matching uses your reviewed profile across all configured sources. Local semantic matching runs without an API key; scores indicate relative fit, not hiring probability.</p>${profileReady()?`<p>${e(words(state.profile.skills) || 'No skills identified — review your profile first.')}</p><fieldset ${state.busy?'disabled':''}><label>Match job source<select data-jm-input="matchSource">${sourceOptions(state.matchSource)}</select></label><label class="jm-check"><input type="checkbox" data-jm-input="embeddings" ${state.embeddings?'checked':''}> Use local semantic matching (no API key)</label>${button('match','Find my matches',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Parse and review a resume to find matches.')}${button('nav-upload','Upload Resume',true)}`}</section>`;
+    const hostedConsent = state.embeddings ? `<label class="jm-check"><input type="checkbox" data-jm-input="matchConsent" ${state.matchConsent?'checked':''}> Allow hosted embedding provider for top local candidates (explicit consent; sends redacted profile/job text externally only if configured)</label>` : '';
+    return `<section class="panel"><h2>Compare your profile with current jobs</h2><p class="panel-help">Baseline matching uses your reviewed profile across all configured sources. Local semantic matching runs without an API key; scores indicate relative fit, not hiring probability.</p>${profileReady()?`<p>${e(words(state.profile.skills) || 'No skills identified ? review your profile first.')}</p><fieldset ${state.busy?'disabled':''}><label>Match job source<select data-jm-input="matchSource">${sourceOptions(state.matchSource)}</select></label><label class="jm-check"><input type="checkbox" data-jm-input="embeddings" ${state.embeddings?'checked':''}> Use local semantic matching (no API key)</label>${hostedConsent}${button('match','Find my matches',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Parse and review a resume to find matches.')}${button('nav-upload','Upload Resume',true)}`}</section>`;
   }
   function resultsView() {
     const result = state.matches;
@@ -52,7 +58,8 @@
     return `<section class="panel"><h2>Skills to verify and develop</h2><p class="panel-help">These skills were requested in matched jobs but not identified in your reviewed profile. You may already know them; update your profile before treating them as learning needs.</p>${arr(result.gaps).map(gap=>`<article class="jm-job"><h3>${e(gap.skill)}</h3><p>${e(gap.count)} of ${e(gap.total)} relevant jobs</p><p>${e(gap.advice || 'Verify your experience with this skill, then consider targeted practice.')}</p></article>`).join('') || empty('No skill gaps identified in these results.')}</section>`;
   }
   function suggestionsView() {
-    return `<section class="panel"><h2>Resume suggestions · grounded and local</h2><p class="panel-help">Suggestions use your reviewed profile and current job-market skills locally. They never invent experience. A paid external AI provider remains optional.</p>${profileReady()?`<fieldset ${state.busy?'disabled':''}><label for="jm-target">Target role (optional)</label><input id="jm-target" data-jm-input="target" value="${e(state.target)}" placeholder="e.g. Data Engineer">${button('suggest','Generate grounded suggestions',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Upload and review a resume first.')}${button('nav-upload','Upload Resume',true)}`}${state.suggestions?`<div class="jm-suggestions">${structured(state.suggestions.suggestions ?? state.suggestions)}</div>`:''}</section>`;
+    const consent = profileReady() ? `<label class="jm-check"><input type="checkbox" data-jm-input="suggestionConsent" ${state.suggestionConsent?'checked':''}> Allow hosted AI suggestions provider (explicit consent; sends redacted profile/market context externally only if configured)</label>` : '';
+    return `<section class="panel"><h2>Resume suggestions ? grounded and local</h2><p class="panel-help">Suggestions use your reviewed profile and current job-market skills. Local/deterministic suggestions are used by default. Hosted AI is optional and requires explicit consent.</p>${profileReady()?`<fieldset ${state.busy?'disabled':''}><label for="jm-target">Target role (optional)</label><input id="jm-target" data-jm-input="target" value="${e(state.target)}" placeholder="e.g. Data Engineer">${consent}${button('suggest','Generate grounded suggestions',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Upload and review a resume first.')}${button('nav-upload','Upload Resume',true)}`}${state.suggestions?`<div class="jm-suggestions">${structured(state.suggestions.suggestions ?? state.suggestions)}</div>`:''}</section>`;
   }
   function catalogView() {
     const c = state.catalog;
@@ -99,7 +106,7 @@
     if (kind==='parse-text' && !state.text.trim()) { state.error='Paste resume text first.'; paint(); return; }
     if (kind==='parse-file' && !state.file) { state.error='Choose a PDF or DOCX first.'; paint(); return; }
     if ((kind==='match' || kind==='suggest') && !profileReady()) { state.error='Parse and review a resume first.'; paint(); return; }
-    if (kind==='match' && state.embeddings && state.matchConsent) { state.matchConsent=false; }
+    const consentExternal = kind==='match' ? (state.embeddings && state.matchConsent) : (kind==='suggest' ? !!state.suggestionConsent : false);
     const epoch = generation;
     if (kind==='match') state.matches=null;
     if (kind==='suggest') state.suggestions=null;
@@ -107,8 +114,8 @@
     let promise;
     if (kind==='parse-text') promise = post('/resume/parse',{resume_text:state.text});
     if (kind==='parse-file') { const form = new FormData(); form.append('file',state.file); promise = request('/resume/upload',{method:'POST',body:form}); }
-    if (kind==='match') { state.lastMatchEmbeddings=state.embeddings; promise = post('/resume/match',{profile:state.profile,source:state.matchSource,use_embeddings:state.embeddings,consent_external:state.embeddings && state.matchConsent,limit:50}); }
-    if (kind==='suggest') promise = post('/resume/suggestions',{profile:state.profile,consent_external:false,target_role:state.target});
+    if (kind==='match') { state.lastMatchEmbeddings=state.embeddings; promise = post('/resume/match',{profile:state.profile,source:state.matchSource,use_embeddings:state.embeddings,consent_external:consentExternal,limit:50}); }
+    if (kind==='suggest') promise = post('/resume/suggestions',{profile:state.profile,consent_external:consentExternal,target_role:state.target});
     state.matchConsent = false; state.suggestionConsent = false; paint();
     try {
       const result = await promise;
@@ -141,6 +148,7 @@
     if (key) {
       state[key] = target.type==='checkbox' ? target.checked : target.value;
       if (key==='matchSource') { state.matches=null; state.matchConsent=false; paint(); }
+      if (key==='embeddings' && !state.embeddings) { state.matchConsent=false; paint(); }
       if (key==='text') {
         const b = document.querySelector('[data-jm-action="parse-text"]'); if (b) b.disabled=!state.text.trim();
       }

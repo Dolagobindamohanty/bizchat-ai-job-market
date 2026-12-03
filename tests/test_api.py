@@ -11,7 +11,8 @@ from bizchat.analytics import current_only, prepare_jobs
 client = TestClient(app)
 
 
-def test_overview_and_skill_demand_use_csv_data():
+def test_overview_and_skill_demand_use_csv_data(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_FRESHNESS_DAYS", "3650")
     overview = client.get("/api/overview")
     skills = client.get("/api/skills")
 
@@ -21,7 +22,8 @@ def test_overview_and_skill_demand_use_csv_data():
     assert skills.json()[0]["skill"] == "Python"
 
 
-def test_job_listings_filter_and_paginate():
+def test_job_listings_filter_and_paginate(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_FRESHNESS_DAYS", "3650")
     response = client.get("/api/jobs", params={"city": "Bengaluru", "page_size": 2})
 
     assert response.status_code == 200
@@ -54,7 +56,8 @@ def test_recommendations_exclude_current_skills():
     assert all(item["skill"] not in {"Python", "SQL"} for item in response.json())
 
 
-def test_recommendations_accept_profile_inputs_and_return_score():
+def test_recommendations_accept_profile_inputs_and_return_score(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_FRESHNESS_DAYS", "3650")
     response = client.get(
         "/api/recommendations",
         params={
@@ -203,9 +206,12 @@ def test_date_filters_are_nat_safe_and_reversed_ranges_are_rejected(monkeypatch)
 
 
 def test_stale_and_unknown_posted_jobs_are_current_only_by_default(monkeypatch):
+    today = pd.Timestamp.today().date()
+    fresh_date = today.isoformat()
+    stale_date = (pd.Timestamp(today) - pd.Timedelta(120, "D")).date().isoformat()
     jobs = prepare_jobs(pd.DataFrame([
-        {"job_id": "fresh", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/fresh", "posted_date": "2026-10-01", "collected_at": "2026-10-20T00:00:00Z", "description": "Python"},
-        {"job_id": "stale-2023", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/stale", "posted_date": "2023-01-01", "collected_at": "2026-10-20T00:00:00Z", "description": "Python"},
+        {"job_id": "fresh", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/fresh", "posted_date": fresh_date, "collected_at": "2026-10-20T00:00:00Z", "description": "Python"},
+        {"job_id": "stale-2023", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/stale", "posted_date": stale_date, "collected_at": "2026-10-20T00:00:00Z", "description": "Python"},
         {"job_id": "unknown", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/unknown", "posted_date": None, "collected_at": "2026-10-20T00:00:00Z", "description": "Python"},
     ]))
     monkeypatch.setattr(api_main, "load_jobs", lambda: jobs)
@@ -227,16 +233,49 @@ def test_stale_and_unknown_posted_jobs_are_current_only_by_default(monkeypatch):
 
 
 def test_data_quality_reports_freshness_and_dataset_scope(monkeypatch):
+    today = pd.Timestamp.today().date()
+    fresh_date = today.isoformat()
+    stale_date = (pd.Timestamp(today) - pd.Timedelta(120, "D")).date().isoformat()
     jobs = prepare_jobs(pd.DataFrame([
-        {"job_id": "fresh", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/fresh", "posted_date": "2026-10-01", "description": "Python"},
-        {"job_id": "stale", "title": "Engineer", "company": "OtherCo", "location": "Bengaluru", "source": "Other", "source_url": "https://example.com/stale", "posted_date": "2023-01-01", "description": "Python"},
+        {"job_id": "fresh", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/fresh", "posted_date": fresh_date, "description": "Python"},
+        {"job_id": "stale", "title": "Engineer", "company": "OtherCo", "location": "Bengaluru", "source": "Other", "source_url": "https://example.com/stale", "posted_date": stale_date, "description": "Python"},
     ]))
     monkeypatch.setattr(api_main, "load_jobs", lambda: jobs)
 
     body = client.get("/api/data-quality").json()
     assert body["freshness_cutoff_days"] == 30
-    assert body["freshness_cutoff_date"] == (pd.Timestamp.today().date() - pd.Timedelta(days=30)).isoformat()
+    assert body["freshness_cutoff_date"] == (pd.Timestamp.today().date() - pd.Timedelta(30, "D")).isoformat()
     assert body["freshness_counts"] == {"current": 1, "stale": 1, "unknown": 0}
     assert body["dataset_scope"]["row_count"] == 2
     assert body["dataset_scope"]["company_count"] == 2
     assert set(body["dataset_scope"]["sources"]) == {"Feed", "Other"}
+
+
+def test_freshness_defaults_are_explicit():
+    schema = client.get("/openapi.json").json()
+    paths = schema["paths"]
+    assert paths["/api/jobs"]["get"]["parameters"]
+    jobs_params = {p["name"]: p for p in paths["/api/jobs"]["get"]["parameters"]}
+    assert jobs_params["include_stale"]["schema"]["default"] is False
+
+    search_get = {p["name"]: p for p in paths["/api/search/semantic"]["get"]["parameters"]}
+    assert search_get["include_stale"]["schema"]["default"] is False
+    search_post = paths["/api/search/semantic"]["post"]["requestBody"]["content"]["application/json"]["schema"]
+    search_post_schema = schema["components"]["schemas"][search_post["$ref"].split("/")[-1]]
+    assert search_post_schema["properties"]["include_stale"]["default"] is False
+
+    trends_params = {p["name"]: p for p in paths["/api/trends/forecast"]["get"]["parameters"]}
+    assert trends_params["include_stale"]["schema"]["default"] is True
+
+
+def test_reference_date_can_be_injected_for_deterministic_freshness(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_AS_OF_DATE", "2026-10-20")
+    jobs = prepare_jobs(pd.DataFrame([
+        {"job_id": "fresh", "title": "Engineer", "company": "Example", "location": "Pune", "source": "Feed", "source_url": "https://example.com/fresh", "posted_date": "2026-10-15", "description": "Python"},
+        {"job_id": "stale", "title": "Engineer", "company": "OtherCo", "location": "Bengaluru", "source": "Other", "source_url": "https://example.com/stale", "posted_date": "2023-01-01", "description": "Python"},
+    ]))
+    monkeypatch.setattr(api_main, "load_jobs", lambda: jobs)
+
+    body = client.get("/api/data-quality").json()
+    assert body["freshness_cutoff_date"] == "2026-09-20"
+    assert body["freshness_counts"] == {"current": 1, "stale": 1, "unknown": 0}

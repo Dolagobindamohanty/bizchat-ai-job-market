@@ -2,7 +2,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).parents[1]
-APP = (ROOT / "frontend/app.js").read_text(encoding="utf-8")
+APP = (ROOT / "frontend/app.js").read_text(encoding="utf-8") + "\n" + (ROOT / "frontend/dashboard-views.js").read_text(encoding="utf-8")
 HTML = (ROOT / "frontend/index.html").read_text(encoding="utf-8")
 CONFIG = (ROOT / "frontend/config.js").read_text(encoding="utf-8")
 

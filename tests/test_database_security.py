@@ -88,3 +88,40 @@ def test_repository_keeps_the_20kb_utf8_payload_cap():
         assert "20KB" in str(exc)
     else:
         raise AssertionError("oversized UTF-8 payload was accepted")
+
+def test_json_dates_normalizes_datetime_and_date_objects():
+    from datetime import date, datetime, timezone
+
+    record = {
+        "started_at": datetime(2026, 1, 2, tzinfo=timezone.utc),
+        "run_date": date(2026, 1, 2),
+        "name": "ok",
+    }
+    out = DatabaseRepository._json_dates(record)
+    assert out["started_at"] == "2026-01-02T00:00:00+00:00"
+    assert out["run_date"] == "2026-01-02"
+    assert out["name"] == "ok"
+
+def test_saved_payload_validation_rejects_invalid_schema_version():
+    from fastapi import HTTPException
+    from api.main import _validate_saved_payload
+
+    try:
+        _validate_saved_payload("profile", {"schema_version": "1"})
+    except HTTPException as exc:
+        assert exc.status_code == 422
+    else:
+        raise AssertionError("invalid schema_version accepted")
+
+def test_saved_payload_validation_stamps_schema_version_and_checks_types():
+    from fastapi import HTTPException
+    from api.main import _validate_saved_payload
+
+    out = _validate_saved_payload("search", {"city": "Bengaluru"})
+    assert out["schema_version"] == 1
+    try:
+        _validate_saved_payload("profile", {"profile": []})
+    except HTTPException as exc:
+        assert exc.status_code == 422
+    else:
+        raise AssertionError("invalid profile type accepted")

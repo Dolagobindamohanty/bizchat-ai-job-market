@@ -48,11 +48,11 @@ def assert_job_table_contract(source):
 
 
 def test_job_table_static_regression_contract():
-    assert_job_table_contract((FRONTEND / "app.js").read_text(encoding="utf-8"))
+    assert_job_table_contract((FRONTEND / "app.js").read_text(encoding="utf-8") + "\n" + (FRONTEND / "dashboard-views.js").read_text(encoding="utf-8"))
 
 
 def test_job_table_guard_rejects_missing_empty_state_quote():
-    source = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    source = (FRONTEND / "app.js").read_text(encoding="utf-8") + "\n" + (FRONTEND / "dashboard-views.js").read_text(encoding="utf-8")
     broken = source.replace(
         "No roles match these filters.</p>'", "No roles match these filters.</p>", 1
     )
@@ -62,7 +62,7 @@ def test_job_table_guard_rejects_missing_empty_state_quote():
 
 
 def test_public_page_supplies_startup_dom_before_script():
-    source = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    source = (FRONTEND / "app.js").read_text(encoding="utf-8") + "\n" + (FRONTEND / "dashboard-views.js").read_text(encoding="utf-8")
     page = PageContract()
     page.feed((FRONTEND / "index.html").read_text(encoding="utf-8"))
     # Learning-view controls are created dynamically; these are the fixed DOM
@@ -98,6 +98,6 @@ def test_public_page_applies_all_scope_routes_after_scripts():
 
 
 def test_salary_section_is_not_in_primary_navigation():
-    source = (FRONTEND / "app.js").read_text(encoding="utf-8")
+    source = (FRONTEND / "app.js").read_text(encoding="utf-8") + "\n" + (FRONTEND / "dashboard-views.js").read_text(encoding="utf-8")
     assert "['Salaries'" not in source
     assert "['Skills','Locations','Salaries'" not in source

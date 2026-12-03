@@ -14,6 +14,17 @@ from bizchat.locations import city_tags, matches_city
 DEFAULT_FRESHNESS_DAYS = 30
 
 
+def reference_today() -> date:
+    """Return the freshness reference date, injectable for deterministic tests."""
+    raw = os.getenv("BIZCHAT_AS_OF_DATE", "").strip()
+    if raw:
+        try:
+            return date.fromisoformat(raw)
+        except ValueError:
+            pass
+    return date.today()
+
+
 def freshness_cutoff_days() -> int:
     """Return the configured maximum age for public current-only results."""
     raw = os.getenv("BIZCHAT_FRESHNESS_DAYS", str(DEFAULT_FRESHNESS_DAYS)).strip()
@@ -27,7 +38,7 @@ def freshness_cutoff_days() -> int:
 def with_freshness(jobs: pd.DataFrame, today: date | None = None) -> pd.DataFrame:
     """Annotate listings with freshness fields used by public API responses."""
     result = jobs.copy()
-    reference = today or date.today()
+    reference = today or reference_today()
     posted = pd.to_datetime(result.get("posted_date", pd.Series(index=result.index)), errors="coerce", utc=True)
     cutoff = freshness_cutoff_days()
 

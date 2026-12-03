@@ -10,7 +10,8 @@ from bizchat.analytics import prepare_jobs
 client = TestClient(app)
 
 
-def test_jobs_support_richer_filters_and_preserve_provenance():
+def test_jobs_support_richer_filters_and_preserve_provenance(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_FRESHNESS_DAYS", "3650")
     response = client.get("/api/jobs", params={"role_type": "Data", "min_salary_lpa": 10, "remote_type": "Hybrid", "skill": "Python"})
     assert response.status_code == 200
     body = response.json()
@@ -18,7 +19,8 @@ def test_jobs_support_richer_filters_and_preserve_provenance():
     assert all(item["source_url"].startswith("https://") for item in body["items"])
 
 
-def test_analytics_include_quality_and_freshness_metadata():
+def test_analytics_include_quality_and_freshness_metadata(monkeypatch):
+    monkeypatch.setenv("BIZCHAT_FRESHNESS_DAYS", "3650")
     response = client.get("/api/analytics/top-cities")
     assert response.status_code == 200
     body = response.json()
@@ -48,10 +50,11 @@ def canonical_location_jobs(monkeypatch):
         "BLR", "Bengaluru, India", "Bangalore; Mumbai / Bengaluru, India",
         "Pune", "Indiana", "Remote - India", "India", "Unknown",
     ]
+    recent_date = pd.Timestamp.today().date().isoformat()
     jobs = prepare_jobs(pd.DataFrame([
         {"job_id": str(i), "title": "Engineer", "description": "Python",
          "company": "Example", "source": "Feed", "source_url": "https://example.com/job",
-         "location": location, "posted_date": "2026-10-01",
+         "location": location, "posted_date": recent_date,
          "salary_min_lpa": 10, "salary_max_lpa": 20}
         for i, location in enumerate(raw_locations)
     ]))
