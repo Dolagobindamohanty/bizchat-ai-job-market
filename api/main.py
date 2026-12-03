@@ -49,7 +49,11 @@ def resolve_data_path(configured: str | None) -> Path:
         if not path.is_absolute():
             path = ROOT / path
     else:
-        path = current if current.exists() else (legacy if legacy.exists() else default)
+        # Vercel/serverless: prefer the fuller India dataset; keep local/test default stable.
+        if os.getenv("VERCEL") and current.exists():
+            path = current
+        else:
+            path = default
     return current if path.resolve() == legacy.resolve() and current.exists() else path
 
 
@@ -335,9 +339,20 @@ app.add_middleware(
     allow_origins=cors_origins,
     allow_origin_regex=cors_origin_regex,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Admin-Token"],
 )
+
+
+@app.middleware("http")
+async def cache_public_gets(request: Request, call_next):
+    response = await call_next(request)
+    if request.method == "GET":
+        path = request.url.path
+        if path.startswith("/api/") and not path.startswith("/api/saved") and not path.startswith("/api/admin") and not path.startswith("/api/metrics/report"):
+            if "Cache-Control" not in response.headers:
+                response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+    return response
 
 
 @lru_cache(maxsize=2)
@@ -635,9 +650,12 @@ def job_listings(
     page_jobs = jobs.iloc[(page - 1) * page_size : page * page_size]
     items = []
     for row in page_jobs.to_dict(orient="records"):
+        desc = row.get("description")
+        if isinstance(desc, str) and len(desc) > 300:
+            desc = desc[:297].rstrip() + "..."
         payload = json_safe({**row, "job_id": str(row["job_id"]),
                              "posted_date": row["posted_date"].date() if pd.notna(row["posted_date"]) else None,
-                             "skills": row["skills"]})
+                             "skills": row["skills"], "description": desc})
         rc = report_counts.get(str(payload.get("job_id") or ""), 0)
         conf, reason = _job_confidence(payload, report_count=rc)
         payload["source_confidence"] = conf

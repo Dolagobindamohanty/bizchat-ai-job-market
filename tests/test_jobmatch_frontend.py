@@ -36,7 +36,7 @@ const context = vm.createContext({console,URL,URLSearchParams,AbortController,se
   localStorage:{getItem:()=>null,setItem:(...args)=>storageWrites.push(args)},
   FormData:class { constructor(){this.entries=[];} append(...args){this.entries.push(args);} },
   fetch:async (url,options={})=>{
-    const path=new URL(url).pathname, body=options.body && typeof options.body==='string'?JSON.parse(options.body):options.body;
+    const path=new URL(url, 'http://localhost').pathname, body=options.body && typeof options.body==='string'?JSON.parse(options.body):options.body;
     calls.push({url,path,body,options});
     if (path.endsWith('/resume/parse') || path.endsWith('/resume/upload')) {
       if(parseDeferred) return new Promise(resolve=>pending.push(()=>resolve(response({profile}))));
@@ -201,7 +201,7 @@ def test_file_validation_upload_and_catalog_search_contract():
       assert.equal(upload.body.entries[0][0],'file');assert.equal(upload.options.headers,undefined);
       navigate('Bengaluru Jobs');input('query','Python & RAG');
       const form=new Element('jm-search');root.emit('submit',form);await tick();
-      assert(calls.some(call=>new URL(call.url).searchParams.get('q')==='Python & RAG'));
+      assert(calls.some(call=>new URL(call.url, 'http://localhost').searchParams.get('q')==='Python & RAG'));
       const scope=new Element('jm-scope');scope.value='ai';root.emit('change',scope);await tick();
       assert(calls.some(call=>call.path.endsWith('/jobs/ai')));
     """)
@@ -214,11 +214,11 @@ def test_multisource_filters_and_match_source_contract():
       input('source','lever');input('company','Meesho');input('role','Software');input('skillQuery','Python, SQL');
       root.emit('submit',new Element('jm-search'));await tick();
       const request=calls.filter(call=>call.path.endsWith('/jobs/bengaluru')).at(-1);
-      const params=new URL(request.url).searchParams;
+      const params=new URL(request.url, 'http://localhost').searchParams;
       assert.equal(params.get('source'),'lever');assert.equal(params.get('company'),'Meesho');
       assert.equal(params.get('role'),'Software');assert.equal(params.get('skills'),'Python, SQL');
       click('reset-filters');await tick();
-      const reset=new URL(calls.filter(call=>call.path.endsWith('/jobs/bengaluru')).at(-1).url);
+      const reset=new URL(calls.filter(call=>call.path.endsWith('/jobs/bengaluru')).at(-1).url, 'http://localhost');
       assert.equal(reset.searchParams.get('source'),'');assert.equal(reset.searchParams.get('skills'),'');
       await parse();navigate('My Matches');input('matchSource','ashby');click('match');await tick();
       assert.equal(calls.filter(call=>call.path.endsWith('/resume/match')).at(-1).body.source,'ashby');
@@ -233,8 +233,8 @@ def test_bengaluru_stale_opt_in_is_explicit_and_sent_to_api():
       assert(root.innerHTML.includes('Include older or unknown-date listings'));
       const stale=new Element('input');stale.dataset.jmInput='includeStale';stale.type='checkbox';stale.checked=true;root.emit('input',stale);root.emit('change',stale);await tick();
       const request=calls.filter(call=>call.path.endsWith('/jobs/bengaluru')).at(-1);
-      assert.equal(new URL(request.url).searchParams.get('include_stale'),'true');
+      assert.equal(new URL(request.url, 'http://localhost').searchParams.get('include_stale'),'true');
       stale.checked=false;root.emit('input',stale);root.emit('change',stale);await tick();
-      const current=new URL(calls.filter(call=>call.path.endsWith('/jobs/bengaluru')).at(-1).url);
+      const current=new URL(calls.filter(call=>call.path.endsWith('/jobs/bengaluru')).at(-1).url, 'http://localhost');
       assert.equal(current.searchParams.get('include_stale'),'false');
     """)
