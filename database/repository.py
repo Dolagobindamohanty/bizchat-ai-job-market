@@ -60,6 +60,7 @@ class DatabaseRepository:
         self._runs: list[dict[str, Any]] = []
         self._saved: list[dict[str, Any]] = []
         self._funnel: dict[str, int] = {}
+        self._funnel_log: list[dict[str, Any]] = []
         self._saved_job_items: dict[str, list[dict[str, Any]]] = {}
         self._job_reports: list[dict[str, Any]] = []
         self._connection_factory = None
@@ -177,6 +178,7 @@ class DatabaseRepository:
         if not event:
             return
         now = datetime.now(timezone.utc).isoformat()
+        log_id = str(uuid.uuid4())
         if self.postgres_enabled:
             with self._connection_factory() as connection:
                 with connection.cursor() as cursor:
@@ -184,10 +186,12 @@ class DatabaseRepository:
                         VALUES (%s, 1, %s)
                         ON CONFLICT (event) DO UPDATE SET count = funnel_events.count + 1, updated_at = EXCLUDED.updated_at""",
                         (event, now))
+                    cursor.execute("INSERT INTO funnel_event_log (id, event, created_at) VALUES (%s, %s, %s)", (log_id, event, now))
                 connection.commit()
         else:
             with self._lock:
                 self._funnel[event] = self._funnel.get(event, 0) + 1
+                self._funnel_log.append({"id": log_id, "event": event, "created_at": now})
 
     def get_funnel_metrics(self) -> dict[str, int]:
         if self.postgres_enabled:
@@ -235,6 +239,31 @@ class DatabaseRepository:
         with self._lock:
             return [dict(i["payload"]) for i in self._saved_job_items.get(user_id, [])]
 
+    def patch_saved_job_item(self, user_id: str, job_id: str, patch: dict[str, Any]) -> dict[str, Any] | None:
+        now = datetime.now(timezone.utc).isoformat()
+        if self.postgres_enabled:
+            with self._connection_factory() as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("SELECT payload FROM saved_job_items WHERE user_id = %s AND job_id = %s", (user_id, str(job_id)))
+                    row = cursor.fetchone()
+                    if not row:
+                        return None
+                    payload = row[0] if isinstance(row[0], dict) else json.loads(row[0])
+                    payload.update({k: v for k, v in patch.items() if k in {"status","applied_at","notes","deadline","reminder_at","timeline","title","company","location","source_url","source"}})
+                    status = str(payload.get("status") or "saved")[:32]
+                    cursor.execute("UPDATE saved_job_items SET payload=%s::jsonb, status=%s, updated_at=%s WHERE user_id=%s AND job_id=%s", (json.dumps(payload), status, now, user_id, str(job_id)))
+                connection.commit()
+            return self._json_dates(payload)
+        with self._lock:
+            items = self._saved_job_items.get(user_id, [])
+            for item in items:
+                if str(item["job_id"]) == str(job_id):
+                    item["payload"].update({k: v for k, v in patch.items() if k in {"status","applied_at","notes","deadline","reminder_at","timeline","title","company","location","source_url","source"}})
+                    item["status"] = str(item["payload"].get("status") or "saved")[:32]
+                    item["updated_at"] = now
+                    return dict(item["payload"])
+        return None
+
     def delete_saved_job_item(self, user_id: str, job_id: str) -> bool:
         if self.postgres_enabled:
             with self._connection_factory() as connection:
@@ -277,6 +306,66 @@ class DatabaseRepository:
             if job_id:
                 rows = [r for r in rows if r["job_id"] == str(job_id)]
             return list(reversed(rows))[:limit]
+
+    def get_job_report_counts(self) -> dict[str, int]:
+        if self.postgres_enabled:
+            with self._connection_factory() as connection, connection.cursor() as cursor:
+                cursor.execute("SELECT job_id, COUNT(*) FROM job_reports GROUP BY job_id")
+                return {str(r[0]): int(r[1]) for r in cursor.fetchall()}
+        with self._lock:
+            counts: dict[str, int] = {}
+            for r in self._job_reports:
+                k = str(r.get("job_id", ""))
+                counts[k] = counts.get(k, 0) + 1
+            return counts
+
+    def migrate_legacy_saved_jobs(self, user_id: str) -> list[dict[str, Any]]:
+        items = self.list_saved_job_items(user_id)
+        if items:
+            return items
+        legacy = self.list_user_data(user_id, "saved_jobs")
+        if not legacy:
+            return []
+        payload = legacy[0].get("payload") or {}
+        jobs = payload.get("jobs") if isinstance(payload, dict) else None
+        if not isinstance(jobs, list):
+            return []
+        clean = [j for j in jobs if isinstance(j, dict)]
+        if not clean:
+            return []
+        return self.upsert_saved_jobs(user_id, clean)
+
+    def get_funnel_report(self, days: int = 30) -> dict[str, Any]:
+        days = max(1, min(int(days), 365))
+        counts = self.get_funnel_metrics()
+        timeline: dict[str, dict[str, int]] = {}
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        if self.postgres_enabled:
+            try:
+                with self._connection_factory() as connection, connection.cursor() as cursor:
+                    cursor.execute("SELECT event, created_at FROM funnel_event_log WHERE created_at >= %s ORDER BY created_at DESC LIMIT 5000", (cutoff.isoformat(),))
+                    for event, created_at in cursor.fetchall():
+                        day = str(created_at)[:10]
+                        timeline.setdefault(day, {})
+                        timeline[day][str(event)] = timeline[day].get(str(event), 0) + 1
+            except Exception:
+                pass
+        else:
+            with self._lock:
+                for row in self._funnel_log:
+                    ts = str(row.get("created_at", ""))
+                    try:
+                        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+                    except Exception:
+                        continue
+                    if dt < cutoff:
+                        continue
+                    day = ts[:10]
+                    timeline.setdefault(day, {})
+                    ev = str(row.get("event", ""))
+                    timeline[day][ev] = timeline[day].get(ev, 0) + 1
+        ordered_days = sorted(timeline.keys(), reverse=True)
+        return {"counts": counts, "days": days, "timeline": [{"day": d, "events": timeline[d]} for d in ordered_days[:days]]}
 
 
 _repository = DatabaseRepository()

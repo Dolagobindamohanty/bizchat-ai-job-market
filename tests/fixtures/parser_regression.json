@@ -1,0 +1,24 @@
+[
+  {
+    "name": "basic_python",
+    "text": "Jane Doe\nEmail: jane@example.com\nSoftware Engineer\nSkills: Python, SQL, Docker\n5 years experience\nB.Tech Computer Science",
+    "expect": {
+      "skills_any": [
+        "Python",
+        "SQL"
+      ],
+      "years_experience_min": 4
+    }
+  },
+  {
+    "name": "noisy_resume",
+    "text": "JOHN SMITH\njohn.smith@email.com | +91 99999 99999\nData Analyst\nTechnical Skills - Python, Pandas, Tableau, SQL\nExperience: 2 years\nEducation: BSc Statistics",
+    "expect": {
+      "skills_any": [
+        "Python",
+        "SQL"
+      ],
+      "years_experience_max": 3
+    }
+  }
+]

@@ -458,6 +458,23 @@ def funnel_metrics(user_id: str = Depends(admin_user), repo: DatabaseRepository 
     return dict(FUNNEL_EVENTS)
 
 
+@app.get("/api/metrics/report")
+def funnel_report(days: int = Query(30, ge=1, le=365), user_id: str = Depends(admin_user), repo: DatabaseRepository = Depends(repository)) -> dict:
+    try:
+        return repo.get_funnel_report(days=days)
+    except Exception:
+        logger.warning("Failed to build funnel report")
+        return {"counts": dict(FUNNEL_EVENTS), "days": days, "timeline": []}
+
+
+@app.get("/api/admin/job-reports")
+def admin_job_reports(limit: int = Query(100, ge=1, le=500), user_id: str = Depends(admin_user), repo: DatabaseRepository = Depends(repository)) -> dict:
+    try:
+        return {"items": repo.list_job_reports(limit=limit), "counts": repo.get_job_report_counts()}
+    except Exception:
+        return {"items": [], "counts": {}}
+
+
 @app.get("/api/validation", response_model=ValidationResponse)
 def validation() -> ValidationResponse:
     """Return the network-free readiness checks for the deployed dataset."""
@@ -542,7 +559,7 @@ def salaries(jobs: pd.DataFrame = Depends(filtered_jobs_dependency)) -> Salaries
 
 
 
-def _job_confidence(row: dict) -> tuple[str, str]:
+def _job_confidence(row: dict, report_count: int = 0) -> tuple[str, str]:
     url = str(row.get("source_url") or "").strip()
     freshness = str(row.get("freshness_status") or "unknown")
     age = row.get("age_days")
@@ -555,22 +572,45 @@ def _job_confidence(row: dict) -> tuple[str, str]:
         reasons.append("old posting")
     if str(row.get("listing_status") or "").lower() in {"closed", "expired", "removed"}:
         reasons.append("listing reported closed")
+    if report_count > 0:
+        reasons.append(f"reported by users ({report_count})")
     if reasons:
-        level = "low" if ("missing source URL" in reasons or "listing reported closed" in reasons) else "medium"
+        level = "low" if ("missing source URL" in reasons or "listing reported closed" in reasons or report_count >= 2) else "medium"
         return level, "; ".join(reasons)
     return "high", "fresh listing with source URL"
+
+
+def _canonical_job_key(item: dict) -> str:
+    jid = str(item.get("job_id") or item.get("id") or "").strip().lower()
+    if jid:
+        return "id:" + jid
+    url = str(item.get("source_url") or "").strip().lower()
+    if url:
+        return "url:" + url.rstrip("/")
+    title = re.sub(r"\s+", " ", str(item.get("title") or "").strip().lower())
+    company = re.sub(r"\s+", " ", str(item.get("company") or "").strip().lower())
+    loc = re.sub(r"\s+", " ", str(item.get("location") or "").strip().lower())
+    return f"tc:{title}|{company}|{loc}"
 
 
 def _dedupe_jobs(items: list[dict]) -> list[dict]:
     seen: set[str] = set()
     out = []
     for item in items:
-        key = str(item.get("job_id") or "").strip() or str(item.get("source_url") or "").strip().lower()
-        if not key:
-            key = f"{item.get('title','')}|{item.get('company','')}|{item.get('location','')}".lower()
+        key = _canonical_job_key(item)
+        has_strong_id = bool(str(item.get("job_id") or item.get("id") or "").strip() or str(item.get("source_url") or "").strip())
+        title = re.sub(r"\s+", " ", str(item.get("title") or "").strip().lower())
+        company = re.sub(r"\s+", " ", str(item.get("company") or "").strip().lower())
+        loc = re.sub(r"\s+", " ", str(item.get("location") or "").strip().lower())
+        tc_key = f"tc:{title}|{company}|{loc}" if title and company else None
         if key in seen:
             continue
+        if tc_key and tc_key in seen and not has_strong_id:
+            continue
         seen.add(key)
+        # Only use tc_key as a fallback dedupe signal for weak-identity items.
+        if tc_key and not has_strong_id:
+            seen.add(tc_key)
         conf, reason = _job_confidence(item)
         item["source_confidence"] = item.get("source_confidence") or conf
         item["confidence_reason"] = item.get("confidence_reason") or reason
@@ -581,10 +621,15 @@ def job_listings(
     jobs: pd.DataFrame = Depends(filtered_jobs_dependency),
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
+    repo: DatabaseRepository = Depends(repository),
 ) -> JobsResponse:
     jobs = jobs.sort_values(
         ["posted_date", "job_id"], ascending=[False, True], na_position="last"
     )
+    try:
+        report_counts = repo.get_job_report_counts()
+    except Exception:
+        report_counts = {}
     total = len(jobs)
     page_jobs = jobs.iloc[(page - 1) * page_size : page * page_size]
     items = []
@@ -592,7 +637,8 @@ def job_listings(
         payload = json_safe({**row, "job_id": str(row["job_id"]),
                              "posted_date": row["posted_date"].date() if pd.notna(row["posted_date"]) else None,
                              "skills": row["skills"]})
-        conf, reason = _job_confidence(payload)
+        rc = report_counts.get(str(payload.get("job_id") or ""), 0)
+        conf, reason = _job_confidence(payload, report_count=rc)
         payload["source_confidence"] = conf
         payload["confidence_reason"] = reason
         items.append(payload)
@@ -827,12 +873,26 @@ def save_jobs(payload: dict, user_id: str = Depends(current_user), repo: Databas
 @app.get("/api/saved/jobs", response_model=list[SavedDataResponse])
 def saved_jobs(user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> list[SavedDataResponse]:
     try:
+        items = repo.migrate_legacy_saved_jobs(user_id)
+        if items:
+            return [_saved_jobs_response(user_id, items)]
         items = repo.list_saved_job_items(user_id)
         if items:
             return [_saved_jobs_response(user_id, items)]
     except Exception:
         pass
     return list_data("saved_jobs", user_id, repo)
+
+
+@app.patch("/api/saved/jobs/{job_id}", response_model=SavedDataResponse)
+def patch_saved_job(job_id: str, patch: dict, user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> SavedDataResponse:
+    if not isinstance(patch, dict):
+        raise HTTPException(status_code=422, detail="patch must be an object")
+    updated = repo.patch_saved_job_item(user_id, job_id, patch)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Saved job not found")
+    items = repo.list_saved_job_items(user_id)
+    return _saved_jobs_response(user_id, items)
 
 
 @app.delete("/api/saved/jobs/{job_id}")

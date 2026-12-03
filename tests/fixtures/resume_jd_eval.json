@@ -85,5 +85,137 @@
       }
     ],
     "expected_top": "2"
+  },
+  {
+    "name": "devops_senior",
+    "profile": {
+      "skills": [
+        "Docker",
+        "Kubernetes",
+        "AWS",
+        "Linux",
+        "Terraform"
+      ],
+      "titles": [
+        "DevOps Engineer"
+      ],
+      "years_experience": 5
+    },
+    "jobs": [
+      {
+        "job_id": "1",
+        "title": "DevOps Engineer",
+        "company": "A",
+        "location": "Bengaluru",
+        "skills": [
+          "Docker",
+          "Kubernetes",
+          "AWS",
+          "CI/CD"
+        ],
+        "source_url": "https://example.com/1",
+        "source": "naukri"
+      },
+      {
+        "job_id": "2",
+        "title": "Data Analyst",
+        "company": "B",
+        "location": "Bengaluru",
+        "skills": [
+          "Excel",
+          "SQL",
+          "Tableau"
+        ],
+        "source_url": "https://example.com/2",
+        "source": "naukri"
+      }
+    ],
+    "expected_top": "1"
+  },
+  {
+    "name": "junior_data_noisy",
+    "profile": {
+      "skills": [
+        "python",
+        "sql"
+      ],
+      "titles": [
+        "Data Analyst"
+      ],
+      "years_experience": 0
+    },
+    "jobs": [
+      {
+        "job_id": "1",
+        "title": "Junior Data Analyst",
+        "company": "A",
+        "location": "Bengaluru",
+        "skills": [
+          "Python",
+          "SQL",
+          "Excel"
+        ],
+        "source_url": "https://example.com/1",
+        "source": "naukri"
+      },
+      {
+        "job_id": "2",
+        "title": "Senior Backend Engineer",
+        "company": "B",
+        "location": "Bengaluru",
+        "skills": [
+          "Java",
+          "Spring",
+          "Microservices"
+        ],
+        "source_url": "https://example.com/2",
+        "source": "naukri"
+      }
+    ],
+    "expected_top": "1"
+  },
+  {
+    "name": "security_role",
+    "profile": {
+      "skills": [
+        "Security",
+        "Linux",
+        "Networking",
+        "Python"
+      ],
+      "titles": [
+        "Security Engineer"
+      ],
+      "years_experience": 3
+    },
+    "jobs": [
+      {
+        "job_id": "1",
+        "title": "Security Engineer",
+        "company": "A",
+        "location": "Bengaluru",
+        "skills": [
+          "Security",
+          "SIEM",
+          "Linux"
+        ],
+        "source_url": "https://example.com/1",
+        "source": "naukri"
+      },
+      {
+        "job_id": "2",
+        "title": "Frontend Engineer",
+        "company": "B",
+        "location": "Bengaluru",
+        "skills": [
+          "React",
+          "CSS",
+          "JavaScript"
+        ],
+        "source_url": "https://example.com/2",
+        "source": "naukri"
+      }
+    ],
+    "expected_top": "1"
   }
 ]

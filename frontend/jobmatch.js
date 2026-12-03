@@ -3,7 +3,7 @@
   'use strict';
   const views = [['Bengaluru Jobs','⌖'],['Upload Resume','↑'],['My Matches','◎'],['Role Fit','◇'],['Skill Gaps','✦'],['Resume Suggestions','↗']];
   NAV.unshift(...views);
-  const state = {text:'',file:null,profile:null,matches:null,suggestions:null,target:'',embeddings:false,lastMatchEmbeddings:false,matchConsent:false,suggestionConsent:false,busy:'',error:'',notice:'',query:'',source:'',company:'',role:'',skillQuery:'',matchSource:'',scope:'bengaluru',includeStale:false,freshnessDays:30,metadata:null,page:1,catalog:null,catalogBusy:false,catalogError:'',savedJobs:(()=>{try{return JSON.parse(localStorage.getItem('bizchat_saved_jobs')||'[]')}catch(_){return []}})(),showAllMatches:false};
+  const state = {text:'',file:null,profile:null,matches:null,suggestions:null,target:'',embeddings:false,lastMatchEmbeddings:false,matchConsent:false,suggestionConsent:false,busy:'',error:'',notice:'',query:'',source:'',company:'',role:'',skillQuery:'',matchSource:'',scope:'bengaluru',includeStale:false,freshnessDays:30,metadata:null,page:1,catalog:null,catalogBusy:false,catalogError:'',savedJobs:(()=>{try{return JSON.parse(localStorage.getItem('bizchat_saved_jobs')||'[]')}catch(_){return []}})(),showAllMatches:false,savedFilter:'all',savedSort:'updated',adminReport:null,adminReports:null,adminBusy:false,adminError:'',adminKey:''};
   async function loadSavedJobsFromAccount(){
     try {
       if (typeof authSession === 'undefined' || !authSession || typeof fetchAPI !== 'function') return;
@@ -90,14 +90,36 @@
     return `<section class="panel"><h2>Resume suggestions ? grounded and local</h2><p class="panel-help">Suggestions use your reviewed profile and current job-market skills. Local/deterministic suggestions are used by default. Hosted AI is optional and requires explicit consent.</p>${profileReady()?`<fieldset ${state.busy?'disabled':''}><label for="jm-target">Target role (optional)</label><input id="jm-target" data-jm-input="target" value="${e(state.target)}" placeholder="e.g. Data Engineer">${consent}${button('suggest','Generate grounded suggestions',true,!!state.busy)}</fieldset>`:`${empty('No parsed resume yet. Upload and review a resume first.')}${button('nav-upload','Upload Resume',true)}`}${state.suggestions?`<div class="jm-suggestions">${plan?`<h3>7-day plan</h3>${plan}`:''}${sugg?`<h3>Skill actions</h3>${sugg}`:''}</div>`:''}</section>`;
   }
   function savedJobsView() {
-    const jobs = arr(state.savedJobs);
-    return `<section class="panel"><h2>Saved jobs</h2><p class="panel-help">Save jobs from search or matches, then track your application status. Saved locally in this browser; synced to your account when signed in.</p>${jobs.length?`<div class="jm-actions"><span class="form-status">${jobs.length} saved job${jobs.length===1?'':'s'}</span></div>`:empty('No saved jobs yet. Save roles from Bengaluru Jobs or My Matches.')}${jobs.map(job => {
+    const all = arr(state.savedJobs);
+    const filter = state.savedFilter || 'all';
+    const sort = state.savedSort || 'updated';
+    let jobs = all.filter(j => filter === 'all' ? true : String(j.status||'saved') === filter);
+    jobs = jobs.slice().sort((a,b) => {
+      if (sort === 'deadline') return String(a.deadline||'9999').localeCompare(String(b.deadline||'9999'));
+      if (sort === 'applied') return String(b.applied_at||'').localeCompare(String(a.applied_at||''));
+      return String(b.updated_at||b.saved_at||'').localeCompare(String(a.updated_at||a.saved_at||''));
+    });
+    const controls = `<div class="jm-fields"><label>Filter<select id="jm-saved-filter"><option value="all" ${filter==='all'?'selected':''}>All</option><option value="saved" ${filter==='saved'?'selected':''}>Saved</option><option value="applied" ${filter==='applied'?'selected':''}>Applied</option><option value="interview" ${filter==='interview'?'selected':''}>Interview</option><option value="offer" ${filter==='offer'?'selected':''}>Offer</option><option value="rejected" ${filter==='rejected'?'selected':''}>Rejected</option></select></label><label>Sort<select id="jm-saved-sort"><option value="updated" ${sort==='updated'?'selected':''}>Recently updated</option><option value="applied" ${sort==='applied'?'selected':''}>Applied date</option><option value="deadline" ${sort==='deadline'?'selected':''}>Deadline</option></select></label></div>`;
+    return `<section class="panel"><h2>Saved jobs</h2><p class="panel-help">Save jobs from search or matches, then track your application status. Saved locally in this browser; synced to your account when signed in.</p>${all.length?`<div class="jm-actions"><span class="form-status">${jobs.length}/${all.length} shown</span></div>${controls}`:empty('No saved jobs yet. Save roles from Bengaluru Jobs or My Matches.')}${jobs.map(job => {
       const url = safeURL(job.source_url || job.sourceUrl || job.url);
       const status = e(job.status || 'saved');
       const id = e(String(job.job_id||job.id));
       const timeline = arr(job.timeline).slice(-5).map(t => `<li>${e(t.status||'')} ? ${e(String(t.at||'').slice(0,10))}</li>`).join('');
-      return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(job.location || 'Location not listed')}</p></div><span class="jm-score">${status}</span></div><p>${e(job.source || '')}</p><div class="jm-fields"><label>Status <select data-jm-saved-status="${id}"><option value="saved" ${status==='saved'?'selected':''}>Saved</option><option value="applied" ${status==='applied'?'selected':''}>Applied</option><option value="interview" ${status==='interview'?'selected':''}>Interview</option><option value="offer" ${status==='offer'?'selected':''}>Offer</option><option value="rejected" ${status==='rejected'?'selected':''}>Rejected</option></select></label><label>Applied date<input type="date" data-jm-saved-field="applied_at" data-job-id="${id}" value="${e(job.applied_at||'')}"></label></div><label>Notes<textarea data-jm-saved-field="notes" data-job-id="${id}" rows="2" placeholder="Interview notes, contact, next step...">${e(job.notes||'')}</textarea></label>${timeline?`<details><summary>Timeline</summary><ul>${timeline}</ul></details>`:''}<div class="jm-actions">${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">Open listing ?</a>`:''}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${id}">Remove</button></div></article>`;
+      const deadline = e(job.deadline||'');
+      const reminder = e(job.reminder_at||'');
+      return `<article class="jm-job"><div class="jm-job-heading"><div><h3>${e(job.title || 'Untitled role')}</h3><p>${e(job.company || 'Company not listed')} ? ${e(job.location || 'Location not listed')}</p></div><span class="jm-score">${status}</span></div><p>${e(job.source || '')}</p><div class="jm-fields"><label>Status <select data-jm-saved-status="${id}"><option value="saved" ${status==='saved'?'selected':''}>Saved</option><option value="applied" ${status==='applied'?'selected':''}>Applied</option><option value="interview" ${status==='interview'?'selected':''}>Interview</option><option value="offer" ${status==='offer'?'selected':''}>Offer</option><option value="rejected" ${status==='rejected'?'selected':''}>Rejected</option></select></label><label>Applied date<input type="date" data-jm-saved-field="applied_at" data-job-id="${id}" value="${e(job.applied_at||'')}"></label><label>Deadline<input type="date" data-jm-saved-field="deadline" data-job-id="${id}" value="${deadline}"></label><label>Reminder<input type="date" data-jm-saved-field="reminder_at" data-job-id="${id}" value="${reminder}"></label></div><label>Notes<textarea data-jm-saved-field="notes" data-job-id="${id}" rows="2" placeholder="Interview notes, contact, next step...">${e(job.notes||'')}</textarea></label>${timeline?`<details><summary>Timeline</summary><ul>${timeline}</ul></details>`:''}<div class="jm-actions">${url?`<a href="${e(url)}" target="_blank" rel="noopener noreferrer">Open listing ?</a>`:''}<button type="button" class="secondary" data-jm-action="save-job" data-job-id="${id}">Remove</button></div></article>`;
     }).join('')}</section>`;
+  }
+  function adminView() {
+    const report = state.adminReport || {};
+    const counts = report.counts || {};
+    const timeline = arr(report.timeline);
+    const jobReports = arr(state.adminReports?.items);
+    const reportCounts = state.adminReports?.counts || {};
+    const rows = Object.entries(counts).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<tr><td>${e(k)}</td><td>${e(String(v))}</td></tr>`).join('');
+    const trows = timeline.map(day => `<tr><td>${e(day.day)}</td><td>${e(Object.entries(day.events||{}).map(([k,v])=>`${k}:${v}`).join(', '))}</td></tr>`).join('');
+    const jrows = jobReports.slice(0,20).map(r => `<tr><td>${e(r.job_id)}</td><td>${e(r.reason||'')}</td><td>${e(String(r.created_at||'').slice(0,10))}</td><td>${e(r.details||'')}</td></tr>`).join('');
+    return `<section class="panel"><h2>Admin / Funnel</h2><p class="panel-help">Admin metrics require a signed-in account listed in ADMIN_USER_IDS on the API server. Data is aggregate; event timeline is persisted in the database when available.</p><div class="jm-fields"><label>Admin token<input id="jm-admin-key" type="password" value="${e(state.adminKey||'')}" placeholder="X-Admin-Token"></label></div><div class="jm-actions"><button type="button" class="primary" data-jm-action="admin-load">Load report</button></div>${state.adminError?`<p class="jm-error" role="alert">${e(state.adminError)}</p>`:''}<h3>Funnel counts</h3>${rows?`<table class="table"><thead><tr><th>Event</th><th>Count</th></tr></thead><tbody>${rows}</tbody></table>`:empty('No funnel data loaded.')}<h3>Timeline (daily cohorts)</h3>${trows?`<table class="table"><thead><tr><th>Day</th><th>Events</th></tr></thead><tbody>${trows}</tbody></table>`:empty('No timeline loaded.')}<h3>Job reports</h3>${jrows?`<table class="table"><thead><tr><th>Job ID</th><th>Reason</th><th>Date</th><th>Details</th></tr></thead><tbody>${jrows}</tbody></table>`:empty('No job reports loaded.')}<p class="form-status">Reported jobs: ${e(String(Object.keys(reportCounts).length))}</p></section>`;
   }
   function catalogView() {
     const c = state.catalog;
@@ -109,7 +131,7 @@
     paintedView = view;
     $('page-title').textContent = view;
     $('role-count').textContent = state.catalog ? String(state.catalog.total ?? arr(state.catalog.items).length) : '—';
-     $('view-root').innerHTML = `<div class="jobmatch"><div class="jm-session"><p>Resume text and files are sent to this application API only for the requested action, then kept in this browser tab's memory for the session. The app does not intentionally save raw resumes; hosting-provider logs follow their retention rules. External AI is never used automatically and requires explicit opt-in. Clear / delete session removes the local resume, profile and results.</p>${button('clear','Clear / delete session')}</div><p class="jm-status" role="status" aria-live="polite">${e(state.busy ? `${state.busy}…` : state.notice)}</p>${state.error?`<p class="jm-error" role="alert">${e(state.error)}</p>`:''}${view==='Bengaluru Jobs'?catalogView():view==='Upload Resume'?uploadView():view==='Resume Suggestions'?suggestionsView():view==='Saved Jobs'?savedJobsView():resultsView()}</div>`;
+     $('view-root').innerHTML = `<div class="jobmatch"><div class="jm-session"><p>Resume text and files are sent to this application API only for the requested action, then kept in this browser tab's memory for the session. The app does not intentionally save raw resumes; hosting-provider logs follow their retention rules. External AI is never used automatically and requires explicit opt-in. Clear / delete session removes the local resume, profile and results.</p>${button('clear','Clear / delete session')}</div><p class="jm-status" role="status" aria-live="polite">${e(state.busy ? `${state.busy}…` : state.notice)}</p>${state.error?`<p class="jm-error" role="alert">${e(state.error)}</p>`:''}${view==='Bengaluru Jobs'?catalogView():view==='Upload Resume'?uploadView():view==='Resume Suggestions'?suggestionsView():view==='Saved Jobs'?savedJobsView():view==='Admin'?adminView():resultsView()}</div>`;
       const scopeBanner=$('scope-banner');if(scopeBanner)scopeBanner.innerHTML=e(view==='Bengaluru Jobs'?scopeMessage():'India Insights is the broader configured dataset, not the full Indian job market. Bengaluru Jobs is a separate Bengaluru-only feed.');const bengaluruTab=$('scope-bengaluru'),indiaTab=$('scope-india');if(bengaluruTab&&indiaTab){const bengaluru=view==='Bengaluru Jobs';bengaluruTab.classList.toggle('active',bengaluru);indiaTab.classList.toggle('active',!bengaluru);bengaluruTab.ariaSelected=String(bengaluru);indiaTab.ariaSelected=String(!bengaluru);}
     toggleNav();
   }
@@ -183,6 +205,7 @@
   $('scope-bengaluru')?.addEventListener('click',()=>{ state.scope='bengaluru'; $('scope-bengaluru').classList.toggle('active',true); $('scope-india').classList.toggle('active',false); $('scope-bengaluru').ariaSelected='true'; $('scope-india').ariaSelected='false'; setView('Bengaluru Jobs'); writeShareState(true); loadCatalog(); });
   $('scope-india')?.addEventListener('click',()=>{ $('scope-bengaluru').classList.toggle('active',false); $('scope-india').classList.toggle('active',true); $('scope-bengaluru').ariaSelected='false'; $('scope-india').ariaSelected='true'; setView('Overview'); writeShareState(true); });
   $('view-root').addEventListener('input',event => {
+    if (event.target.id === 'jm-admin-key') { state.adminKey = event.target.value; return; }
     const target = event.target, key = target.dataset.jmInput, field = target.dataset.jmField;
     if (key) {
       state[key] = target.type==='checkbox' ? target.checked : target.value;
@@ -198,6 +221,8 @@
     }
   });
    $('view-root').addEventListener('change',event => {
+      if (event.target.id === 'jm-saved-filter') { state.savedFilter = event.target.value; paint(); return; }
+      if (event.target.id === 'jm-saved-sort') { state.savedSort = event.target.value; paint(); return; }
       const savedField = event.target.dataset.jmSavedField;
       const savedJobId = event.target.dataset.jobId;
       if (savedField && savedJobId) {
@@ -247,6 +272,21 @@
     else if (action==='reset-filters') { Object.assign(state,{query:'',source:'',company:'',role:'',skillQuery:'',page:1}); loadCatalog(); }
     else if (action==='show-all-matches') { state.showAllMatches = true; paint(); }
     else if (action==='report-job') { const id = jobId(event.target); track('job_reported'); try { fetchAPI('/jobs/report',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({job_id:id,reason:'user_reported'})}); } catch(_){} state.notice='Thanks ? report recorded. Please verify the listing at source.'; paint(); }
+    else if (action==='admin-load') {
+      state.adminBusy = true; state.adminError=''; paint();
+      const headers = {};
+      if (typeof authSession !== 'undefined' && authSession?.access_token) headers['Authorization'] = `Bearer ${authSession.access_token}`;
+      if (state.adminKey) headers['X-Admin-Token'] = state.adminKey;
+      Promise.all([
+        fetchAPI('/metrics/report?days=30', {headers}),
+        fetchAPI('/admin/job-reports?limit=100', {headers})
+      ]).then(async ([r1,r2]) => {
+        if (!r1.ok || !r2.ok) throw new Error('Admin request failed. Sign in with an admin account or check server admin config.');
+        state.adminReport = await r1.json();
+        state.adminReports = await r2.json();
+        state.adminBusy = false; paint();
+      }).catch(err => { state.adminBusy=false; state.adminError=err.message||'Failed to load admin report.'; paint(); });
+    }
     else if (action==='save-job') {
       const id = control.dataset.jobId;
       const pool = [...arr(state.catalog?.items), ...arr(state.matches?.items)];

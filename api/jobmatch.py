@@ -202,6 +202,11 @@ def create_jobmatch_router(load_jobs: Callable[[], pd.DataFrame], data_version: 
             except ProviderError as exc:
                 raise HTTPException(exc.status_code, str(exc)) from None
         result = match_jobs(profile, corpus, semantic_scores=scores, limit=payload.limit)
+        try:
+            from database.repository import get_repository
+            report_counts = get_repository().get_job_report_counts()
+        except Exception:
+            report_counts = {}
         seen = set()
         deduped = []
         for item in result.get("items", []):
@@ -214,9 +219,15 @@ def create_jobmatch_router(load_jobs: Callable[[], pd.DataFrame], data_version: 
             freshness = str(item.get("freshness_status") or "unknown")
             age = item.get("age_days")
             url = str(item.get("source_url") or "").strip()
-            if not url or freshness == "stale" or (isinstance(age, (int, float)) and age > 45):
-                item["source_confidence"] = "medium" if url else "low"
-                item["confidence_reason"] = "stale listing" if freshness == "stale" else ("missing source URL" if not url else "old posting")
+            rc = report_counts.get(str(item.get("job_id") or ""), 0)
+            reasons = []
+            if not url: reasons.append("missing source URL")
+            if freshness == "stale": reasons.append("stale listing")
+            if isinstance(age, (int, float)) and age > 45: reasons.append("old posting")
+            if rc > 0: reasons.append(f"reported by users ({rc})")
+            if reasons:
+                item["source_confidence"] = "low" if ("missing source URL" in reasons or rc >= 2) else "medium"
+                item["confidence_reason"] = "; ".join(reasons)
             else:
                 item.setdefault("source_confidence", "high")
                 item.setdefault("confidence_reason", "fresh listing with source URL")

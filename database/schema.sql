@@ -100,3 +100,9 @@ CREATE TABLE IF NOT EXISTS job_reports (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS job_reports_job_id_idx ON job_reports(job_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS funnel_event_log (
+    id UUID PRIMARY KEY,
+    event TEXT NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS funnel_event_log_event_created_idx ON funnel_event_log(event, created_at DESC);
