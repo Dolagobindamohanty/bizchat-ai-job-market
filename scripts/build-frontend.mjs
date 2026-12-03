@@ -1,6 +1,5 @@
-import { cpSync, mkdirSync, rmSync, readdirSync, statSync } from 'node:fs';
+import { cpSync, mkdirSync, rmSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { build } from 'esbuild';
 
 const root = process.cwd();
 const src = join(root, 'frontend');
@@ -9,25 +8,25 @@ const dist = join(root, 'frontend', 'dist');
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-// Copy static assets
 for (const entry of readdirSync(src)) {
   if (entry === 'dist') continue;
-  const from = join(src, entry);
-  const to = join(dist, entry);
-  cpSync(from, to, { recursive: true });
+  cpSync(join(src, entry), join(dist, entry), { recursive: true });
 }
 
-// Bundle/minify JS files in place in dist
-for (const file of ['app.js', 'dashboard-views.js', 'jobmatch.js']) {
-  await build({
-    entryPoints: [join(src, file)],
-    outfile: join(dist, file),
-    bundle: false,
-    minify: true,
-    target: ['es2019'],
-    format: 'iife',
-    allowOverwrite: true,
-  });
+try {
+  const { build } = await import('esbuild');
+  for (const file of ['app.js', 'dashboard-views.js', 'jobmatch.js']) {
+    await build({
+      entryPoints: [join(src, file)],
+      outfile: join(dist, file),
+      bundle: false,
+      minify: true,
+      target: ['es2019'],
+      format: 'iife',
+      allowOverwrite: true,
+    });
+  }
+  console.log('frontend build complete (minified) -> frontend/dist');
+} catch (err) {
+  console.warn('esbuild unavailable, copied unminified assets -> frontend/dist', err?.message || err);
 }
-
-console.log('frontend build complete -> frontend/dist');
