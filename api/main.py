@@ -40,15 +40,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def resolve_data_path(configured: str | None) -> Path:
-    """Migrate the former production snapshot name, preserving custom datasets.
-
-    Existing Render services may retain the old environment variable until their
-    Blueprint is synced. That retired production name now aliases the daily
-    multi-source snapshot; arbitrary operator-supplied paths remain unchanged.
-    """
-    path = Path(configured) if configured else ROOT / "data" / "raw" / "jobs.csv"
+    """Resolve data path with sensible defaults for serverless/Vercel deployments."""
     current = ROOT / "data" / "raw" / "jobs-india.csv"
     legacy = ROOT / "data" / "raw" / "jobs-greenhouse-india.csv"
+    default = ROOT / "data" / "raw" / "jobs.csv"
+    if configured:
+        path = Path(configured)
+        if not path.is_absolute():
+            path = ROOT / path
+    else:
+        path = current if current.exists() else (legacy if legacy.exists() else default)
     return current if path.resolve() == legacy.resolve() and current.exists() else path
 
 
