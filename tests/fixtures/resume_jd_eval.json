@@ -1,0 +1,89 @@
+[
+  {
+    "name": "python_data_role",
+    "profile": {
+      "skills": [
+        "Python",
+        "SQL",
+        "Pandas"
+      ],
+      "titles": [
+        "Data Analyst"
+      ],
+      "years_experience": 2
+    },
+    "jobs": [
+      {
+        "job_id": "1",
+        "title": "Data Analyst",
+        "company": "A",
+        "location": "Bengaluru",
+        "skills": [
+          "Python",
+          "SQL",
+          "Tableau"
+        ],
+        "source_url": "https://example.com/1",
+        "source": "naukri"
+      },
+      {
+        "job_id": "2",
+        "title": "Frontend Developer",
+        "company": "B",
+        "location": "Bengaluru",
+        "skills": [
+          "React",
+          "CSS",
+          "JavaScript"
+        ],
+        "source_url": "https://example.com/2",
+        "source": "naukri"
+      }
+    ],
+    "expected_top": "1"
+  },
+  {
+    "name": "react_frontend",
+    "profile": {
+      "skills": [
+        "React",
+        "JavaScript",
+        "CSS"
+      ],
+      "titles": [
+        "Frontend Engineer"
+      ],
+      "years_experience": 3
+    },
+    "jobs": [
+      {
+        "job_id": "1",
+        "title": "Backend Engineer",
+        "company": "A",
+        "location": "Bengaluru",
+        "skills": [
+          "Java",
+          "Spring",
+          "SQL"
+        ],
+        "source_url": "https://example.com/1",
+        "source": "naukri"
+      },
+      {
+        "job_id": "2",
+        "title": "Frontend Engineer",
+        "company": "B",
+        "location": "Bengaluru",
+        "skills": [
+          "React",
+          "TypeScript",
+          "CSS",
+          "JavaScript"
+        ],
+        "source_url": "https://example.com/2",
+        "source": "naukri"
+      }
+    ],
+    "expected_top": "2"
+  }
+]

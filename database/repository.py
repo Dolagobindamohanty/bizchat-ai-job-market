@@ -59,6 +59,9 @@ class DatabaseRepository:
         self._lock = threading.RLock()
         self._runs: list[dict[str, Any]] = []
         self._saved: list[dict[str, Any]] = []
+        self._funnel: dict[str, int] = {}
+        self._saved_job_items: dict[str, list[dict[str, Any]]] = {}
+        self._job_reports: list[dict[str, Any]] = []
         self._connection_factory = None
         if self.database_url:
             try:
@@ -167,6 +170,113 @@ class DatabaseRepository:
             else:
                 normalized[key] = value
         return normalized
+
+    # --- funnel metrics ---
+    def increment_funnel_event(self, event: str) -> None:
+        event = str(event).strip().lower().replace(" ", "_")[:64]
+        if not event:
+            return
+        now = datetime.now(timezone.utc).isoformat()
+        if self.postgres_enabled:
+            with self._connection_factory() as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("""INSERT INTO funnel_events (event, count, updated_at)
+                        VALUES (%s, 1, %s)
+                        ON CONFLICT (event) DO UPDATE SET count = funnel_events.count + 1, updated_at = EXCLUDED.updated_at""",
+                        (event, now))
+                connection.commit()
+        else:
+            with self._lock:
+                self._funnel[event] = self._funnel.get(event, 0) + 1
+
+    def get_funnel_metrics(self) -> dict[str, int]:
+        if self.postgres_enabled:
+            with self._connection_factory() as connection, connection.cursor() as cursor:
+                cursor.execute("SELECT event, count FROM funnel_events ORDER BY event")
+                return {str(row[0]): int(row[1]) for row in cursor.fetchall()}
+        with self._lock:
+            return dict(self._funnel)
+
+    # --- saved job items ---
+    def upsert_saved_jobs(self, user_id: str, jobs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        now = datetime.now(timezone.utc).isoformat()
+        normalized = []
+        for job in jobs[:200]:
+            job_id = str(job.get("job_id") or job.get("id") or "").strip()[:128]
+            if not job_id:
+                continue
+            item = {**job, "job_id": job_id}
+            status = str(item.get("status") or "saved")[:32]
+            normalized.append({"user_id": user_id, "job_id": job_id, "payload": item, "status": status, "saved_at": item.get("saved_at") or now, "updated_at": now})
+        if self.postgres_enabled:
+            with self._connection_factory() as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("DELETE FROM saved_job_items WHERE user_id = %s", (user_id,))
+                    for item in normalized:
+                        cursor.execute("""INSERT INTO saved_job_items (user_id, job_id, payload, status, saved_at, updated_at)
+                            VALUES (%s, %s, %s::jsonb, %s, %s, %s)
+                            ON CONFLICT (user_id, job_id) DO UPDATE SET payload=EXCLUDED.payload, status=EXCLUDED.status, updated_at=EXCLUDED.updated_at""",
+                            (user_id, item["job_id"], json.dumps(item["payload"]), item["status"], item["saved_at"], now))
+                connection.commit()
+        else:
+            with self._lock:
+                self._saved_job_items[user_id] = normalized
+        return [i["payload"] for i in normalized]
+
+    def list_saved_job_items(self, user_id: str) -> list[dict[str, Any]]:
+        if self.postgres_enabled:
+            with self._connection_factory() as connection, connection.cursor() as cursor:
+                cursor.execute("SELECT payload, updated_at FROM saved_job_items WHERE user_id = %s ORDER BY updated_at DESC LIMIT 200", (user_id,))
+                rows = []
+                for row in cursor.fetchall():
+                    payload = row[0] if isinstance(row[0], dict) else json.loads(row[0])
+                    rows.append(self._json_dates(payload))
+                return rows
+        with self._lock:
+            return [dict(i["payload"]) for i in self._saved_job_items.get(user_id, [])]
+
+    def delete_saved_job_item(self, user_id: str, job_id: str) -> bool:
+        if self.postgres_enabled:
+            with self._connection_factory() as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("DELETE FROM saved_job_items WHERE user_id = %s AND job_id = %s", (user_id, str(job_id)))
+                    deleted = cursor.rowcount > 0 if cursor.rowcount is not None else True
+                connection.commit()
+            return deleted
+        with self._lock:
+            items = self._saved_job_items.get(user_id, [])
+            new_items = [i for i in items if str(i["job_id"]) != str(job_id)]
+            self._saved_job_items[user_id] = new_items
+            return len(new_items) != len(items)
+
+    # --- job reports ---
+    def record_job_report(self, job_id: str, reason: str = "issue", details: str | None = None) -> dict[str, Any]:
+        now = datetime.now(timezone.utc).isoformat()
+        record = {"id": str(uuid.uuid4()), "job_id": str(job_id)[:128], "reason": str(reason)[:64], "details": (str(details)[:500] if details else None), "created_at": now}
+        if self.postgres_enabled:
+            with self._connection_factory() as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute("INSERT INTO job_reports (id, job_id, reason, details, created_at) VALUES (%s, %s, %s, %s, %s)",
+                        (record["id"], record["job_id"], record["reason"], record["details"], now))
+                connection.commit()
+        else:
+            with self._lock:
+                self._job_reports.append(record)
+        return record
+
+    def list_job_reports(self, job_id: str | None = None, limit: int = 100) -> list[dict[str, Any]]:
+        if self.postgres_enabled:
+            with self._connection_factory() as connection, connection.cursor() as cursor:
+                if job_id:
+                    cursor.execute("SELECT id, job_id, reason, details, created_at FROM job_reports WHERE job_id = %s ORDER BY created_at DESC LIMIT %s", (str(job_id), limit))
+                else:
+                    cursor.execute("SELECT id, job_id, reason, details, created_at FROM job_reports ORDER BY created_at DESC LIMIT %s", (limit,))
+                return [self._json_dates(dict(zip(["id","job_id","reason","details","created_at"], row))) for row in cursor.fetchall()]
+        with self._lock:
+            rows = self._job_reports
+            if job_id:
+                rows = [r for r in rows if r["job_id"] == str(job_id)]
+            return list(reversed(rows))[:limit]
 
 
 _repository = DatabaseRepository()

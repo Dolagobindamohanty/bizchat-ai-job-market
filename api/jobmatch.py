@@ -201,7 +201,31 @@ def create_jobmatch_router(load_jobs: Callable[[], pd.DataFrame], data_version: 
                 integration = "local deterministic semantic matching; no external AI call"
             except ProviderError as exc:
                 raise HTTPException(exc.status_code, str(exc)) from None
-        return json_safe({**match_jobs(profile, corpus, semantic_scores=scores, limit=payload.limit), "integration": integration})
+        result = match_jobs(profile, corpus, semantic_scores=scores, limit=payload.limit)
+        seen = set()
+        deduped = []
+        for item in result.get("items", []):
+            key = str(item.get("job_id") or item.get("id") or item.get("source_url") or "").strip().lower()
+            if not key:
+                key = f"{item.get('title','')}|{item.get('company','')}|{item.get('location','')}".lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            freshness = str(item.get("freshness_status") or "unknown")
+            age = item.get("age_days")
+            url = str(item.get("source_url") or "").strip()
+            if not url or freshness == "stale" or (isinstance(age, (int, float)) and age > 45):
+                item["source_confidence"] = "medium" if url else "low"
+                item["confidence_reason"] = "stale listing" if freshness == "stale" else ("missing source URL" if not url else "old posting")
+            else:
+                item.setdefault("source_confidence", "high")
+                item.setdefault("confidence_reason", "fresh listing with source URL")
+            deduped.append(item)
+        original_total = int(result.get("total", len(result.get("items", []))) or 0)
+        removed = len(result.get("items", [])) - len(deduped)
+        result["items"] = deduped
+        result["total"] = max(len(deduped), original_total - max(0, removed))
+        return json_safe({**result, "integration": integration})
 
     @router.get("/resume/roles")
     @router.get("/resume/gaps")

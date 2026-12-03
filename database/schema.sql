@@ -74,3 +74,29 @@ WHERE saved.id = ranked.id AND ranked.row_number > 1;
 CREATE UNIQUE INDEX IF NOT EXISTS saved_user_data_user_type_uidx
     ON saved_user_data(user_id, data_type);
 CREATE INDEX IF NOT EXISTS saved_user_data_user_type_idx ON saved_user_data(user_id, data_type, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS funnel_events (
+    event TEXT PRIMARY KEY,
+    count BIGINT NOT NULL DEFAULT 0,
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS saved_job_items (
+    user_id TEXT NOT NULL,
+    job_id TEXT NOT NULL,
+    payload JSONB NOT NULL,
+    status TEXT NOT NULL DEFAULT 'saved',
+    saved_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, job_id)
+);
+CREATE INDEX IF NOT EXISTS saved_job_items_user_updated_idx ON saved_job_items(user_id, updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS job_reports (
+    id UUID PRIMARY KEY,
+    job_id TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT 'issue',
+    details TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS job_reports_job_id_idx ON job_reports(job_id, created_at DESC);

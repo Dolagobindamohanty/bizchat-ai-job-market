@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import ipaddress
 import json
 import logging
 import os
 import re
 import time
+import uuid
 from collections import defaultdict, deque
 from functools import lru_cache
 from pathlib import Path
@@ -125,6 +126,8 @@ class JobListing(BaseModel):
     listing_status: str | None = None
     verification_status: str | None = None
     last_verified_at: str | None = None
+    source_confidence: str | None = None
+    confidence_reason: str | None = None
 
 
 class JobsResponse(BaseModel):
@@ -221,7 +224,7 @@ async def lifespan(_: FastAPI):
 
 
 logger = logging.getLogger("bizchat.api")
-FUNNEL_EVENTS: dict[str, int] = defaultdict(int)
+FUNNEL_EVENTS: dict[str, int] = defaultdict(int)  # compat fallback; repo is source of truth
 
 
 app = FastAPI(title="BizChat API", version="2.0.0", lifespan=lifespan)
@@ -432,16 +435,26 @@ def health() -> dict[str, str]:
 
 
 @app.post("/api/metrics/event")
-def record_metric_event(payload: dict) -> dict[str, str]:
+def record_metric_event(payload: dict, repo: DatabaseRepository = Depends(repository)) -> dict[str, str]:
     event = str(payload.get("event", "")).strip().lower().replace(" ", "_")[:64]
     if event:
         FUNNEL_EVENTS[event] += 1
+        try:
+            repo.increment_funnel_event(event)
+        except Exception:
+            logger.warning("Failed to persist funnel event", extra={"event": event})
         logger.info("funnel_event", extra={"event": event})
     return {"status": "ok"}
 
 
 @app.get("/api/metrics/funnel")
-def funnel_metrics(user_id: str = Depends(admin_user)) -> dict[str, int]:
+def funnel_metrics(user_id: str = Depends(admin_user), repo: DatabaseRepository = Depends(repository)) -> dict[str, int]:
+    try:
+        metrics = repo.get_funnel_metrics()
+        if metrics:
+            return metrics
+    except Exception:
+        logger.warning("Failed to read persisted funnel metrics")
     return dict(FUNNEL_EVENTS)
 
 
@@ -528,6 +541,41 @@ def salaries(jobs: pd.DataFrame = Depends(filtered_jobs_dependency)) -> Salaries
     )
 
 
+
+def _job_confidence(row: dict) -> tuple[str, str]:
+    url = str(row.get("source_url") or "").strip()
+    freshness = str(row.get("freshness_status") or "unknown")
+    age = row.get("age_days")
+    reasons = []
+    if not url:
+        reasons.append("missing source URL")
+    if freshness == "stale":
+        reasons.append("stale listing")
+    if isinstance(age, (int, float)) and age > 45:
+        reasons.append("old posting")
+    if str(row.get("listing_status") or "").lower() in {"closed", "expired", "removed"}:
+        reasons.append("listing reported closed")
+    if reasons:
+        level = "low" if ("missing source URL" in reasons or "listing reported closed" in reasons) else "medium"
+        return level, "; ".join(reasons)
+    return "high", "fresh listing with source URL"
+
+
+def _dedupe_jobs(items: list[dict]) -> list[dict]:
+    seen: set[str] = set()
+    out = []
+    for item in items:
+        key = str(item.get("job_id") or "").strip() or str(item.get("source_url") or "").strip().lower()
+        if not key:
+            key = f"{item.get('title','')}|{item.get('company','')}|{item.get('location','')}".lower()
+        if key in seen:
+            continue
+        seen.add(key)
+        conf, reason = _job_confidence(item)
+        item["source_confidence"] = item.get("source_confidence") or conf
+        item["confidence_reason"] = item.get("confidence_reason") or reason
+        out.append(item)
+    return out
 @app.get("/api/jobs", response_model=JobsResponse)
 def job_listings(
     jobs: pd.DataFrame = Depends(filtered_jobs_dependency),
@@ -544,8 +592,12 @@ def job_listings(
         payload = json_safe({**row, "job_id": str(row["job_id"]),
                              "posted_date": row["posted_date"].date() if pd.notna(row["posted_date"]) else None,
                              "skills": row["skills"]})
-        items.append(JobListing(**payload))
-    return JobsResponse(items=items, total=total, page=page, page_size=page_size)
+        conf, reason = _job_confidence(payload)
+        payload["source_confidence"] = conf
+        payload["confidence_reason"] = reason
+        items.append(payload)
+    items = _dedupe_jobs(items)
+    return JobsResponse(items=[JobListing(**i) for i in items], total=total, page=page, page_size=page_size)
 
 
 @lru_cache(maxsize=4)
@@ -753,14 +805,57 @@ def saved_learning_plans(user_id: str = Depends(current_user), repo: DatabaseRep
     return list_data("learning_plan", user_id, repo)
 
 
+def _saved_jobs_response(user_id: str, jobs: list[dict]) -> SavedDataResponse:
+    now = datetime.now(timezone.utc).isoformat()
+    return SavedDataResponse(id=str(uuid.uuid4()), user_id=user_id, data_type="saved_jobs", payload={"schema_version": 1, "jobs": jobs}, created_at=now, updated_at=now)
+
+
 @app.post("/api/saved/jobs", response_model=SavedDataResponse)
 def save_jobs(payload: dict, user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> SavedDataResponse:
-    return save_data("saved_jobs", payload, user_id, repo)
+    jobs = payload.get("jobs", []) if isinstance(payload, dict) else []
+    if not isinstance(jobs, list):
+        raise HTTPException(status_code=422, detail="jobs must be a list")
+    clean_jobs = [j for j in jobs[:200] if isinstance(j, dict)]
+    try:
+        stored = repo.upsert_saved_jobs(user_id, clean_jobs)
+    except Exception:
+        # fallback to legacy blob storage
+        return save_data("saved_jobs", {"schema_version": 1, "jobs": clean_jobs}, user_id, repo)
+    return _saved_jobs_response(user_id, stored)
 
 
 @app.get("/api/saved/jobs", response_model=list[SavedDataResponse])
 def saved_jobs(user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> list[SavedDataResponse]:
+    try:
+        items = repo.list_saved_job_items(user_id)
+        if items:
+            return [_saved_jobs_response(user_id, items)]
+    except Exception:
+        pass
     return list_data("saved_jobs", user_id, repo)
+
+
+@app.delete("/api/saved/jobs/{job_id}")
+def delete_saved_job(job_id: str, user_id: str = Depends(current_user), repo: DatabaseRepository = Depends(repository)) -> dict[str, str]:
+    try:
+        repo.delete_saved_job_item(user_id, job_id)
+    except Exception:
+        pass
+    return {"status": "ok"}
+
+
+@app.post("/api/jobs/report")
+def report_job(payload: dict, repo: DatabaseRepository = Depends(repository)) -> dict[str, str]:
+    job_id = str(payload.get("job_id") or payload.get("id") or "").strip()[:128]
+    reason = str(payload.get("reason") or "issue").strip()[:64] or "issue"
+    details = str(payload.get("details") or "").strip()[:500] or None
+    if not job_id:
+        raise HTTPException(status_code=422, detail="job_id is required")
+    try:
+        repo.record_job_report(job_id, reason=reason, details=details)
+    except Exception:
+        logger.warning("Failed to persist job report", extra={"job_id": job_id})
+    return {"status": "ok"}
 
 
 @app.get("/api/recommendations", response_model=list[LearningRecommendation])
