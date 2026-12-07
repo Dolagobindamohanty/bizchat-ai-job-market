@@ -5,7 +5,7 @@
       "board_token": "coinbase",
       "company": "Coinbase",
       "status": "ok",
-      "jobs": 8,
+      "jobs": 9,
       "error": null
     },
     {
@@ -13,7 +13,7 @@
       "board_token": "stripe",
       "company": "Stripe",
       "status": "ok",
-      "jobs": 43,
+      "jobs": 46,
       "error": null
     },
     {
@@ -21,7 +21,7 @@
       "board_token": "databricks",
       "company": "Databricks",
       "status": "ok",
-      "jobs": 62,
+      "jobs": 59,
       "error": null
     },
     {
@@ -45,7 +45,7 @@
       "board_token": "groww",
       "company": "Groww",
       "status": "ok",
-      "jobs": 9,
+      "jobs": 8,
       "error": null
     },
     {
@@ -73,6 +73,6 @@
       "error": null
     }
   ],
-  "jobs": 61,
+  "jobs": 62,
   "complete": true
 }
