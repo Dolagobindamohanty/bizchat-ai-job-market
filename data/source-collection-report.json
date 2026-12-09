@@ -45,7 +45,7 @@
       "board_token": "groww",
       "company": "Groww",
       "status": "ok",
-      "jobs": 10,
+      "jobs": 11,
       "error": null
     },
     {
@@ -53,7 +53,7 @@
       "board_token": "meesho",
       "company": "Meesho",
       "status": "ok",
-      "jobs": 60,
+      "jobs": 62,
       "error": null
     },
     {
@@ -73,6 +73,6 @@
       "error": null
     }
   ],
-  "jobs": 66,
+  "jobs": 70,
   "complete": true
 }
