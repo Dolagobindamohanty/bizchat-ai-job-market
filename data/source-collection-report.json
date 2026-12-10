@@ -13,7 +13,7 @@
       "board_token": "stripe",
       "company": "Stripe",
       "status": "ok",
-      "jobs": 45,
+      "jobs": 49,
       "error": null
     },
     {
@@ -21,7 +21,7 @@
       "board_token": "databricks",
       "company": "Databricks",
       "status": "ok",
-      "jobs": 56,
+      "jobs": 55,
       "error": null
     },
     {
@@ -37,7 +37,7 @@
       "board_token": "airbnb",
       "company": "Airbnb",
       "status": "ok",
-      "jobs": 10,
+      "jobs": 9,
       "error": null
     },
     {
@@ -53,7 +53,7 @@
       "board_token": "meesho",
       "company": "Meesho",
       "status": "ok",
-      "jobs": 62,
+      "jobs": 61,
       "error": null
     },
     {
@@ -69,10 +69,10 @@
       "board_token": "composio",
       "company": "Composio",
       "status": "ok",
-      "jobs": 4,
+      "jobs": 5,
       "error": null
     }
   ],
-  "jobs": 70,
+  "jobs": 72,
   "complete": true
 }
